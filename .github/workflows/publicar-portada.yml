@@ -1,0 +1,36 @@
+# Publica la portada publica (www.katapunta.com) en GoDaddy por FTP, cada vez que cambia algo
+# dentro de portada/ en main. Antes esto se subia a mano; con esto deja de desincronizarse con
+# el resto del sitio, que ya se publica solo via GitHub Pages.
+#
+# Necesita 3 secretos en este repo (Settings > Secrets and variables > Actions > New repository secret),
+# que Eduardo debe crear el mismo (nunca pegarlos en un chat ni en un archivo del repo):
+#   GODADDY_FTP_SERVER    host FTP de tu hosting GoDaddy (cPanel > Archivos > Cuentas FTP, o el correo
+#                         de bienvenida del hosting). Suele verse como ftp.katapunta.com o un IP.
+#   GODADDY_FTP_USERNAME  usuario FTP (cPanel > Cuentas FTP)
+#   GODADDY_FTP_PASSWORD  password de esa cuenta FTP
+#
+# server-dir abajo asume que portada/index.html debe quedar en la RAIZ del hosting (public_html/).
+# Confirmalo en cPanel > Administrador de archivos antes de dejar correr esto solo: si tu dominio
+# cuelga de una subcarpeta (p.ej. porque es un addon domain), cambia server-dir a esa ruta.
+name: publicar-portada
+on:
+  push:
+    branches: [main]
+    paths:
+      - "portada/**"
+  workflow_dispatch: {}   # para probar manualmente desde la pestana Actions antes de confiar en el automatico
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Subir portada/ a GoDaddy por FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.GODADDY_FTP_SERVER }}
+          username: ${{ secrets.GODADDY_FTP_USERNAME }}
+          password: ${{ secrets.GODADDY_FTP_PASSWORD }}
+          local-dir: ./portada/
+          server-dir: ./public_html/   # AJUSTAR si tu hosting usa otra carpeta raiz
+          dangerous-clean-slate: false   # nunca borra archivos del servidor que no esten en portada/
