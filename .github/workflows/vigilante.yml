@@ -1,5 +1,6 @@
-# Vigilante externo de Katapunta: corre en GitHub (no en la PC) y avisa al celular si el recolector
-# o el bot dejan de publicar en horario de mercado. Necesita el secreto NTFY_TOPIC (tu tema privado de ntfy).
+# Vigilante externo de Katapunta: corre en GitHub (no en la PC) y avisa al celular si el recolector,
+# el bot de papel (Claude) o el bot gemelo (GPT/Super Agent) dejan de publicar en horario de mercado.
+# Necesita el secreto NTFY_TOPIC (tu tema privado de ntfy).
 name: vigilante
 on:
   schedule:
@@ -46,6 +47,12 @@ jobs:
               fallas.append(("Bot de papel", (ahora - t).total_seconds() / 60))
           except Exception:
               fallas.append(("Bot de papel", 999))
+          try:
+              g = leer("gemelo.json")
+              t = dt.datetime.fromisoformat(g["actualizado"].replace("Z", "+00:00"))
+              fallas.append(("Bot gemelo (GPT)", (ahora - t).total_seconds() / 60))
+          except Exception:
+              fallas.append(("Bot gemelo (GPT)", 999))
           for nombre, edad in fallas:
               print(nombre, round(edad), "min")
           # avisa al detectarlo (10–20 min sin publicar) y luego una vez por hora, sin guardar estado
