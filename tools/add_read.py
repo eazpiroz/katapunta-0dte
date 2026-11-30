@@ -22,7 +22,16 @@ for tk, x in new.items():
 
 d['on'] = True
 import datetime
-d.setdefault('date', datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-6))).date().isoformat())
+hoy = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-6))).date().isoformat()
+if d.get('date') != hoy:
+    d['date'] = hoy
+    d['day'] = {}
+    for _tk in ('SPX', 'SPY', 'QQQ'):
+        if _tk in d:
+            for _k in 'ohlcv':
+                d[_tk][_k] = []
+            d[_tk]['reads'] = []
+            d[_tk]['rows'] = []
 for tk, x in new.items():
     L = d[tk]
     for k in 'ohlcv':
