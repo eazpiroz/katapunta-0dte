@@ -601,7 +601,7 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
       const ar = Object.assign({}, x.read);
       const mg = manual.length ? manual[manual.length - 1] : null;
       const mins = s => { const p = String(s).split(':'); return +p[0] * 60 + +p[1]; };
-      if (mg && mg.gt && mg.zg && mins(ar.t) - mins(mg.t) <= 30) { ar.zg = mg.zg; ar.gt = mg.gt; ar.cwv = mg.mp; ar.pwv = mg.mn; if (mg.nv != null) ar.nv = mg.nv; }
+      if (mg && mg.gt && mg.zg && mins(ar.t) - mins(mg.t) <= 65) { ar.zg = mg.zg; ar.gt = mg.gt; ar.cwv = mg.mp; ar.pwv = mg.mn; if (mg.nv != null) ar.nv = mg.nv; }
       L.reads = manual.concat([ar]);
     }
     return d;
@@ -1132,7 +1132,7 @@ class Component extends DCLogic {
     // 12-nov: una lectura manual sin cadena (recolector caído) no trae em/vix/rows…; se completan con la última lectura que sí los tenga
     if (lr) for (let i = L.reads.length - 2; i >= 0; i--) { const pr = L.reads[i]; for (const k in pr) if (lr[k] == null) lr[k] = pr[k]; }
     const ageG = (lr && lr.gt) ? toMin(lr.t) - toMin(lr.gt) : null;   // 21-nov (#6): edad del perfil γ en minutos
-    const gOld = ageG != null && ageG > 20, gAmb = ageG != null && ageG > 10;
+    const gOld = ageG != null && ageG > 50, gAmb = ageG != null && ageG > 30;
     let liveCfg = null, liveRows = null;
     if (lr) {
       const fv2 = x => x.toLocaleString('en-US', { maximumFractionDigits: x > 1000 ? 0 : 2 });
@@ -1291,7 +1291,7 @@ class Component extends DCLogic {
         fil: fil,
         macro: lr.macro || '',
         lect: [
-          noG ? { label: 'RÉGIMEN GAMMA', ic: '◐', pill: 'SIN LECTURA', pillCol: '#E6B655', value: 'Sin lectura', color: '#93A9A9', note: '⚠ Falta la lectura del perfil γ (más de 30 min). Sin ella no hay régimen.' }
+          noG ? { label: 'RÉGIMEN GAMMA', ic: '◐', pill: 'SIN LECTURA', pillCol: '#E6B655', value: 'Sin lectura', color: '#93A9A9', note: '⚠ Falta la lectura del perfil γ (más de 65 min). Sin ella no hay régimen.' }
               : { label: 'RÉGIMEN GAMMA', ic: '◐', pill: gOld ? 'VENCIDO' : tendencia ? 'TENDENCIA' : enLim ? 'LÍMITE' : gpos ? (intens === 'fuerte +' ? 'RANGO FUERTE' : 'RANGO') : gneg ? (intens === 'fuerte −' ? 'TENDENCIA FUERTE' : 'AMPLIFICA') : 'LÍMITE', pillCol: gpos ? '#5FD4A0' : gneg ? '#F07F74' : '#93A9A9', value: gpos ? 'Gamma +' : gneg ? 'Gamma −' : 'En el límite', color: gpos ? '#5FD4A0' : gneg ? '#F07F74' : '#D3DCDA', note: '• Zero Gamma ' + fv2(lr.zg) + '\n• Distancia al precio ' + (dz >= 0 ? '+' : '−') + (Math.round(Math.abs(dz) * 10) / 10).toFixed(1) + (intens ? '\n• Intensidad ' + nvTxt + ' (' + intens + ') · rango 15m típico ~' + (intens === 'fuerte +' ? 15 : intens === 'fuerte −' ? 22 : 15) + ' pts (auditoría acumulada al 24-nov, 14 días: γ+ 15.4 · límite 14.8 · γ− 22.4)' : '') + '\n• Canal (majors por volumen, se mueven con el precio) ' + fv2(lr.pwv || lr.mnv || lr.mn) + ' – ' + fv2(lr.cwv || lr.mpv || lr.mp) + '\n• ' + (gpos ? 'Amortigua → rango' : gneg ? 'Amplifica → tendencia' : 'Cualquier movimiento cambia el régimen') + (gneg ? '\n• Nivel de NO tocar (banda 2× sobre la apertura): ' + fv2(Math.round(band2.lo)) + ' – ' + fv2(Math.round(band2.hi)) : '') + '\n• ' + (lr.gt ? 'Lectura ' + fmtET(toMin(lr.gt)) + ' ET' + (gOld ? ' ⚠ vencida (hace ' + ageG + ' min)' : gAmb ? ' (hace ' + ageG + ' min)' : '') : 'Estimado') },
           { label: 'MOMENTUM', ic: '➚', pill: momA ? (momAcc ? 'ACELERANDO' : 'ALINEADO') : mom.filter(v => v).length + '/3', pillCol: momA > 0 ? G : momA < 0 ? R : '#93A9A9', value: momA > 0 ? 'Alcista 3/3' : momA < 0 ? 'Bajista 3/3' : 'Sin alinear', color: momA > 0 ? G : momA < 0 ? R : '#D3DCDA', dots: ['5m', '15m', '1H'].map((t, i) => ({ tf: t, col: mom[i] > 0 ? G : mom[i] < 0 ? R : N })), note: (momA ? (momAcc ? 'Acelerando (MACD 5m creciendo). ' : 'Sin aceleración en 5m. ') : '') + 'Fuerte = EMA 9 sobre/bajo EMA 21 con ambas inclinadas, precio vs SMA 20 (media de Bollinger), RSI 14 vs 50, histograma MACD y precio vs VWAP, en 5m, 15m y 1H a la vez. Sirve para compras direccionales.' + (gpos && !momA ? ' Gamma positiva por volumen: día de rango.' : '') + (lr.fz ? ' ' + lr.fz : '') + '\n• 24-nov (#12, aprobada 20-nov): acierto medido 60% a 30 min (auditoría 16–20-nov, n=35) · ventaja chica, no es señal de entrada por sí sola (acumulado más reciente ~50%, aún sin información suficiente)' },
           { label: volName, ic: '∿', pill: lr.vix.nh ? 'MÁX. DEL DÍA' : '', pillCol: R, value: vixN.toFixed(2) + ' ' + (vt > 0 ? '▲' : vt < 0 ? '▼' : '►') + (vixChg != null ? ' (' + (vixChg >= 0 ? '+' : '') + vixChg.toFixed(1) + '% hoy)' : ''), color: vcol, spark: spark, note: (lr.vix.nh ? '⚠ Nuevo máximo del día · ' : '') + 'Velas de 15m · amarillo = SMA 20\n• Regla activa: ' + vixRule },
