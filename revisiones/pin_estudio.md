@@ -15,3 +15,7 @@
 ## 2026-11-27
 - 12–13 h: precio del momento (0.1 pts; centro γ vol 1.0) · 13–14 h: precio del momento (0.0) · 14–14:30: precio del momento (0.0) · 14:30–15: precio del momento (0.0).
 - Día de media sesión (cierre 13:00 ET): el feed quedó congelado en 7297 después del cierre, así que las franjas son triviales y no cuentan como evidencia. Acumulado 12–15 h (16 días): precio del momento 19.0, centro γ vol 19.5, strike más cercano 20.5; el imán sigue último (58.5). Sin serie de perfil γ (gexbot) hoy: no había sesión de Chrome en la corrida.
+
+## 2026-11-30
+- 12–13 h: punto medio majors propios (6.4 pts; max pain vol 7.1) · 13–14 h: punto medio majors propios (2.5) · 14–14:30: max pain vol (0.9) · 14:30–15: max pain vol (1.3).
+- Acumulado 12–15 h (17 días): precio del momento sigue primero (18.3), centro γ vol 19.1, strike más cercano 19.5; imán último (55.2). Max pain vol ganó 2 franjas hoy pero acumula 44.5. Sin serie de perfil γ (gexbot) hoy: no había sesión de Chrome en la corrida.
