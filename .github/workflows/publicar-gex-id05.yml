@@ -29,33 +29,26 @@ jobs:
           verify() { printf '%s  %s\n' "$1" "$2" | sha256sum -c -; }
           ftp() { lftp --env-password -u "$FTP_USER" "ftp://$FTP_HOST" -e "set cmd:fail-exit yes; set net:max-retries 1; set ftp:ssl-force yes; set ftp:ssl-protect-data yes; cd gex-public; $1; bye"; }
           verify "$new" gex-release/index.html
-          canonical() {
-            python3 -c 'import hashlib,sys; b=open(sys.argv[1],"rb").read(); b=b.removeprefix(bytes.fromhex("efbbbf")).replace(b"\r\n",b"\n"); print(hashlib.sha256(b.rstrip(b"\r\n")+b"\n").hexdigest())' "$1"
-          }
           same_http() {
-            cmp -s "$1" "$2" || test "$(canonical "$1")" = "$(canonical "$2")"
+            python3 - "$1" "$2" <<'PY'
+          from pathlib import Path
+          import re, sys
+          origin, served = (Path(name).read_bytes() for name in sys.argv[1:])
+          tail = (
+              rb"(</body>)<script>'undefined'=== typeof _trfq[^<]*"
+              rb"Monitoring performance to make your website faster\.[^<]*</script>"
+              rb"<script src='https://img1\.wsimg\.com/traffic-assets/js/tccl\.min\.js'></script>(</html>\r?\n?)\Z"
+          )
+          stripped, count = re.subn(tail, rb"\1\2", served, count=1)
+          if origin != stripped:
+              raise SystemExit("Public HTTPS bytes differ after excluding the expected GoDaddy footer")
+          print("HTTPS bytes verified" + (" (GoDaddy footer excluded)" if count else ""))
+          PY
           }
           curl -fsS -H 'Cache-Control: no-cache' "$base/?verify=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o current-http.html
-          sha256sum current-http.html
           ftp 'get index.html -o current.html'
-          sha256sum current.html
-          test "$(canonical current.html)" = "$old"
-          if ! same_http current.html current-http.html; then
-            python3 - <<'PY'
-          from pathlib import Path
-          import re
-          a,b=[Path(f).read_bytes() for f in ("current.html","current-http.html")]
-          i=next((i for i,(x,y) in enumerate(zip(a,b)) if x!=y),min(len(a),len(b)))
-          print("Byte sizes / first difference:",len(a),len(b),i)
-          for data in [a,b]:
-              print("Title:",re.findall(rb"<title[^>]*>(.*?)</title>",data,re.I)[:1])
-              print("Difference region:",repr(data[max(0,i-45):i+220]))
-              print("Tail:",repr(data[-280:]))
-          PY
-            curl -fsS -H 'Cache-Control: no-cache' "$base/index.html?verify=$GITHUB_RUN_ID" -o direct-http.html
-            sha256sum direct-http.html
-            exit 1
-          fi
+          verify "$old" current.html
+          same_http current.html current-http.html
           code=$(curl -sS -o existing-old.html -w '%{http_code}' "$base/old/")
           case "$code" in
             200) same_http current.html existing-old.html ;;
