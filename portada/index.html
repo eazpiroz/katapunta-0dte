@@ -204,7 +204,7 @@ function load(){
   fetch(DATA+"?t="+Date.now(),{cache:"no-store"}).then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); }).then(function(d){
     var S=d&&d.SPX, reads=S&&S.reads||[], r=reads[reads.length-1];
     if(!r){ $("odBadge").textContent="Sin lectura"; return; }
-    var when=readDate(d.date,r.t), age=(Date.now()-when.getTime())/60000, st=market(), live=st==="open"&&age<=20;
+    var when=readDate(d.date,r.t), age=(Date.now()-when.getTime())/60000, st=market(), live=st==="open"&&age<=65;
     var stamp=(live?"":etDay(when)+" · ")+etTime(when)+" ET";
     $("spx").textContent=fmt(r.px,2); $("spx").className="v "+cls(r.chg);
     $("spxSub").textContent=(r.chg||"")+" · "+(live?"lectura ":"última lectura ")+stamp;
