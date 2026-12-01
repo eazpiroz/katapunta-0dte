@@ -2,9 +2,10 @@ name: Publicar GEX ID-05
 on:
   push:
     branches: [main]
-    paths: [gex-release/index.html]
+    paths: [gex-release/index.html, .github/workflows/publicar-gex-id05.yml]
 permissions:
   contents: read
+  statuses: write
 concurrency: gex-katapunta-release
 jobs:
   deploy:
@@ -17,7 +18,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
       - run: npm install --no-save playwright
-      - name: Respaldar, verificar y promover GEX
+      - id: publication
+        name: Respaldar, verificar y promover GEX
         shell: bash
         run: |
           set -euo pipefail
@@ -27,18 +29,29 @@ jobs:
           verify() { printf '%s  %s\n' "$1" "$2" | sha256sum -c -; }
           ftp() { lftp --env-password -u "$FTP_USER" "ftp://$FTP_HOST" -e "set cmd:fail-exit yes; set net:max-retries 1; set ftp:ssl-force yes; set ftp:ssl-protect-data yes; cd gex-public; $1; bye"; }
           verify "$new" gex-release/index.html
-          curl -fsS "$base/?verify=$GITHUB_RUN_ID" -o current.html
-          verify "$old" current.html
-          ftp 'get index.html -o hosted.html'
-          verify "$old" hosted.html
+          canonical() {
+            python3 -c 'import hashlib,sys; b=open(sys.argv[1],"rb").read(); b=b.removeprefix(bytes.fromhex("efbbbf")).replace(b"\r\n",b"\n"); print(hashlib.sha256(b.rstrip(b"\r\n")+b"\n").hexdigest())' "$1"
+          }
+          same_http() {
+            cmp -s "$1" "$2" || test "$(canonical "$1")" = "$(canonical "$2")"
+          }
+          ftp 'get index.html -o current.html'
+          sha256sum current.html
+          test "$(canonical current.html)" = "$old"
+          curl -fsS -H 'Cache-Control: no-cache' "$base/?verify=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o current-http.html
+          sha256sum current-http.html
+          same_http current.html current-http.html
           code=$(curl -sS -o existing-old.html -w '%{http_code}' "$base/old/")
           case "$code" in
-            200) verify "$old" existing-old.html ;;
+            200) same_http current.html existing-old.html ;;
             403|404) ftp 'mkdir -p old; put current.html -o old/index.html' ;;
             *) exit 1 ;;
           esac
           curl -fsS "$base/old/?verify=$GITHUB_RUN_ID" -o backup.html
-          verify "$old" backup.html
+          same_http current.html backup.html
+          ftp 'get old/index.html -o old-origin.html'
+          cmp -s current.html old-origin.html
+          echo "backup=verified" >> "$GITHUB_OUTPUT"
           cat > verify-browser.cjs <<'JS'
           const {chromium}=require('playwright');
           (async()=>{
@@ -69,7 +82,30 @@ jobs:
           ftp 'get index.id05.pending -o staged.html'
           verify "$new" staged.html
           ftp 'mv index.id05.pending index.html'
-          if ! curl -fsS "$base/?verify=$GITHUB_RUN_ID" -o deployed.html || ! verify "$new" deployed.html || ! node verify-browser.cjs "$base/?verify=$GITHUB_RUN_ID" id05; then
+          echo 'promoted=yes' >> "$GITHUB_OUTPUT"
+          if ! curl -fsS "$base/?verify=$GITHUB_RUN_ID" -o deployed.html || ! same_http gex-release/index.html deployed.html || ! node verify-browser.cjs "$base/?verify=$GITHUB_RUN_ID" id05; then
             ftp 'put current.html -o index.rollback.pending; mv index.rollback.pending index.html'
+            ftp 'get index.html -o rolled-back.html'
+            cmp -s current.html rolled-back.html
+            curl -fsS -H 'Cache-Control: no-cache' "$base/?rollback=$GITHUB_RUN_ID" -o rollback-http.html
+            same_http current.html rollback-http.html
+            echo 'rollback=verified' >> "$GITHUB_OUTPUT"
             exit 1
           fi
+          ftp 'get index.html -o final-origin.html'
+          verify "$new" final-origin.html
+      - name: Registrar resultado verificable
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.publication.outcome }}
+          BACKUP: ${{ steps.publication.outputs.backup }}
+          PROMOTED: ${{ steps.publication.outputs.promoted }}
+          ROLLBACK: ${{ steps.publication.outputs.rollback }}
+        run: |
+          state=failure
+          if [ "$RESULT" = success ]; then state=success; fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f state="$state" -f context="GEX GoDaddy" \
+            -f description="backup=${BACKUP:-pending} promoted=${PROMOTED:-no} rollback=${ROLLBACK:-n/a}" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
