@@ -1,4 +1,4 @@
-name: Publicar GEX ID-05
+name: Publicar GEX ID-06 v2
 on:
   push:
     branches: [main]
@@ -25,7 +25,8 @@ jobs:
           set -euo pipefail
           base=https://gex.katapunta.com
           old=d7ad3c676a9c79c0e139e0474c8dcf049c4984ad9f9b75e4f6127a8d855884db
-          new=d26216ff81a5374e5bc421df1da707c89d484e720b313d11fa7910f77b5fa9a2
+          prior=d26216ff81a5374e5bc421df1da707c89d484e720b313d11fa7910f77b5fa9a2
+          new=4b48b6042db4daa1c46b1d9299006f6920f50ab5bd410c75665d6a1daf23e99a
           verify() { printf '%s  %s\n' "$1" "$2" | sha256sum -c -; }
           ftp() { lftp --env-password -u "$FTP_USER" "ftp://$FTP_HOST" -e "set cmd:fail-exit yes; set net:max-retries 1; set ftp:ssl-force yes; set ftp:ssl-protect-data yes; cd gex-public; $1; bye"; }
           verify "$new" gex-release/index.html
@@ -47,18 +48,12 @@ jobs:
           }
           curl -fsS -H 'Cache-Control: no-cache' "$base/?verify=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o current-http.html
           ftp 'get index.html -o current.html'
-          verify "$old" current.html
+          verify "$prior" current.html
           same_http current.html current-http.html
-          code=$(curl -sS -o existing-old.html -w '%{http_code}' "$base/old/")
-          case "$code" in
-            200) same_http current.html existing-old.html ;;
-            403|404) ftp 'mkdir -p old; put current.html -o old/index.html' ;;
-            *) exit 1 ;;
-          esac
-          curl -fsS "$base/old/?verify=$GITHUB_RUN_ID" -o backup.html
-          same_http current.html backup.html
           ftp 'get old/index.html -o old-origin.html'
-          cmp -s current.html old-origin.html
+          verify "$old" old-origin.html
+          curl -fsS "$base/old/?verify=$GITHUB_RUN_ID" -o backup.html
+          same_http old-origin.html backup.html
           echo "backup=verified" >> "$GITHUB_OUTPUT"
           cat > verify-browser.cjs <<'JS'
           const {chromium}=require('playwright');
@@ -72,9 +67,13 @@ jobs:
               for(const tab of ['Overview','Classic','State','Research','Orderflow','Closing Intelligence','Backtesting','System Health']){
                 await page.getByRole('button',{name:tab,exact:true}).click({timeout:5000});
               }
-              if(process.argv[3]==='id05'){
+              if(process.argv[3]==='id06'){
                 await page.getByRole('button',{name:'State',exact:true}).click();
-                await page.getByText('Exposiciones',{exact:true}).waitFor({state:'visible',timeout:5000});
+                await page.waitForFunction(()=>document.querySelector('#mode')?.value==='REPLAY');
+                if(await page.locator('select:has(option[value="gex_zero"])').count()<1)throw Error('Perfil State real no disponible');
+                await page.getByText(/22 cortes disponibles/).waitFor({state:'attached',timeout:5000});
+                await page.locator('#mode').selectOption('DEMO');
+                await page.locator('#mode').selectOption('REPLAY');
                 await page.locator('select:has(option[value="Heatmap"])').selectOption('Heatmap');
                 await page.locator('select:has(option[value="compare"])').selectOption('compare');
                 await page.locator('select:has(option[value="5"]:text-is("5 min"))').selectOption('5');
@@ -82,18 +81,18 @@ jobs:
                 await page.waitForFunction(()=>[...document.querySelectorAll('canvas')].filter(c=>c.width>300).length===2);
               }
               if(errors.length)throw Error(errors.join('; '));
-              console.log('Chrome verified '+process.argv[2]+(process.argv[3]==='id05'?' (eight tabs, State Profile, Heatmap comparison)':' (eight tabs)'));
+              console.log('Chrome verified '+process.argv[2]+(process.argv[3]==='id06'?' (eight tabs, State Profile, Heatmap comparison)':' (eight tabs)'));
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
-          node verify-browser.cjs "file://$PWD/gex-release/index.html" id05
+          node verify-browser.cjs "file://$PWD/gex-release/index.html" id06
           node verify-browser.cjs "$base/old/?verify=$GITHUB_RUN_ID"
-          ftp 'put gex-release/index.html -o index.id05.pending'
-          ftp 'get index.id05.pending -o staged.html'
+          ftp 'put gex-release/index.html -o index.id06.pending'
+          ftp 'get index.id06.pending -o staged.html'
           verify "$new" staged.html
-          ftp 'mv index.id05.pending index.html'
+          ftp 'mv index.id06.pending index.html'
           echo 'promoted=yes' >> "$GITHUB_OUTPUT"
-          if ! curl -fsS "$base/?verify=$GITHUB_RUN_ID" -o deployed.html || ! same_http gex-release/index.html deployed.html || ! node verify-browser.cjs "$base/?verify=$GITHUB_RUN_ID" id05; then
+          if ! ftp 'get index.html -o final-origin.html' || ! verify "$new" final-origin.html || ! curl -fsS "$base/?verify=$GITHUB_RUN_ID" -o deployed.html || ! same_http gex-release/index.html deployed.html || ! node verify-browser.cjs "$base/?verify=$GITHUB_RUN_ID" id06; then
             ftp 'put current.html -o index.rollback.pending; mv index.rollback.pending index.html'
             ftp 'get index.html -o rolled-back.html'
             cmp -s current.html rolled-back.html
@@ -102,8 +101,6 @@ jobs:
             echo 'rollback=verified' >> "$GITHUB_OUTPUT"
             exit 1
           fi
-          ftp 'get index.html -o final-origin.html'
-          verify "$new" final-origin.html
       - name: Registrar resultado verificable
         if: always()
         env:
