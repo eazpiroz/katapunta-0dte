@@ -2,7 +2,7 @@ name: Publicar GEX ID-05
 on:
   push:
     branches: [main]
-    paths: [gex-release/index.html, .github/workflows/publicar-gex-id05.yml]
+    paths: [gex-release/index.html]
 permissions:
   contents: read
   statuses: write
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           base=https://gex.katapunta.com
           old=d7ad3c676a9c79c0e139e0474c8dcf049c4984ad9f9b75e4f6127a8d855884db
-          new=8231164d5c3346acc9e8ce67a064578ba6d8cbd72dc846172c4cb0635f242111
+          new=d26216ff81a5374e5bc421df1da707c89d484e720b313d11fa7910f77b5fa9a2
           verify() { printf '%s  %s\n' "$1" "$2" | sha256sum -c -; }
           ftp() { lftp --env-password -u "$FTP_USER" "ftp://$FTP_HOST" -e "set cmd:fail-exit yes; set net:max-retries 1; set ftp:ssl-force yes; set ftp:ssl-protect-data yes; cd gex-public; $1; bye"; }
           verify "$new" gex-release/index.html
@@ -65,7 +65,7 @@ jobs:
           (async()=>{
             const browser=await chromium.launch({channel:'chrome',headless:true});
             try{
-              const page=await browser.newPage();
+              const page=await browser.newPage({viewport:{width:1600,height:1000}});
               const errors=[];
               page.on('pageerror',e=>errors.push(e.message));
               await page.goto(process.argv[2],{waitUntil:'domcontentloaded'});
@@ -74,6 +74,7 @@ jobs:
               }
               if(process.argv[3]==='id05'){
                 await page.getByRole('button',{name:'State',exact:true}).click();
+                await page.getByText('Exposiciones',{exact:true}).waitFor({state:'visible',timeout:5000});
                 await page.locator('select:has(option[value="Heatmap"])').selectOption('Heatmap');
                 await page.locator('select:has(option[value="compare"])').selectOption('compare');
                 await page.locator('select:has(option[value="5"]:text-is("5 min"))').selectOption('5');
@@ -81,6 +82,7 @@ jobs:
                 await page.waitForFunction(()=>[...document.querySelectorAll('canvas')].filter(c=>c.width>300).length===2);
               }
               if(errors.length)throw Error(errors.join('; '));
+              console.log('Chrome verified '+process.argv[2]+(process.argv[3]==='id05'?' (eight tabs, State Profile, Heatmap comparison)':' (eight tabs)'));
             }finally{await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
