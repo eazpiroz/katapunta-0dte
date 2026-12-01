@@ -782,8 +782,8 @@ const temporalHeatmap = (() => {
   const fmt = new Intl.DateTimeFormat('es-MX', {timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hour12:false});
   const stamp = ms => new Date(ms).toISOString();
   const session = ms => new Date(ms).toLocaleDateString('en-CA',{timeZone:'America/New_York'});
-  let replay = [], warning = '', view = 'Perfil', metric = keys[0], resolution = 1, zoom = 60, end = 100, day = '';
-  let pinned = null, display = 'level', comparison = false, secondMetric = 'charm_zero', trails = false, verticalZoom=0;
+  let replay = [], warning = '', view = 'Heatmap', metric = keys[0], resolution = 1, zoom = 60, end = 100, day = '';
+  let pinned = null, display = 'level', comparison = true, secondMetric = 'charm_zero', trails = false, verticalZoom=0;
 
   function decode(snapshot, synthetic = false) {
     if (snapshot?.schema !== 'katapunta.gex.gateway.snapshot.v1' ||
