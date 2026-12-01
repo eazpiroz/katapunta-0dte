@@ -707,7 +707,7 @@ function render() {
     list(panel(root,'🔄 Divergencias'),envelope?.divergences,'Sin registro de divergencias para el corte');
   }
   if (tab==='Classic') boundaries(panel(root,'Niveles y muros'));
-  if (tab==='State') temporalHeatmap.renderState(root,current,mode);
+  if (tab==='State') temporalHeatmap.renderState(root,current,mode,metricRow);
   if (tab==='Research') {const p=panel(root,'Frontera y migración');metricRow(p,'Gamma Flip Research','research_gamma_flip');list(p,envelope?.migration);}
   if (tab==='Orderflow') list(panel(root,'Flujo autorizado'),envelope?.orderflow,'⚠️ Tape / Orderflow no recibido para este corte');
   if (tab==='Backtesting') list(panel(root,'Evidencia BT-02'),envelope?.backtesting,'⚠️ Sin resumen autorizado de BT-02 en el corte');
@@ -909,7 +909,7 @@ const temporalHeatmap = (() => {
     label.append(control);
     parent.append(label);
   }
-  function renderState(root,snapshot,mode) {
+  function renderState(root,snapshot,mode,metricRow) {
     const block=panel(root,'Vista de State'), tools=make('div');
     tools.className='controls';
     block.append(tools);
