@@ -11,7 +11,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
-      FTP_HOST: ${{ secrets.GODADDY_FTP_SERVER }}
+      FTP_HOST: p3plzcpnl509326.prod.phx3.secureserver.net
       FTP_USER: ${{ secrets.GODADDY_FTP_USERNAME }}
       LFTP_PASSWORD: ${{ secrets.GODADDY_FTP_PASSWORD }}
     steps:
@@ -35,11 +35,11 @@ jobs:
           same_http() {
             cmp -s "$1" "$2" || test "$(canonical "$1")" = "$(canonical "$2")"
           }
+          curl -fsS -H 'Cache-Control: no-cache' "$base/?verify=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o current-http.html
+          sha256sum current-http.html
           ftp 'get index.html -o current.html'
           sha256sum current.html
           test "$(canonical current.html)" = "$old"
-          curl -fsS -H 'Cache-Control: no-cache' "$base/?verify=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o current-http.html
-          sha256sum current-http.html
           same_http current.html current-http.html
           code=$(curl -sS -o existing-old.html -w '%{http_code}' "$base/old/")
           case "$code" in
