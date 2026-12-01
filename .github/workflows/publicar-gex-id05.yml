@@ -40,7 +40,22 @@ jobs:
           ftp 'get index.html -o current.html'
           sha256sum current.html
           test "$(canonical current.html)" = "$old"
-          same_http current.html current-http.html
+          if ! same_http current.html current-http.html; then
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+          a,b=[Path(f).read_bytes() for f in ("current.html","current-http.html")]
+          i=next((i for i,(x,y) in enumerate(zip(a,b)) if x!=y),min(len(a),len(b)))
+          print("Byte sizes / first difference:",len(a),len(b),i)
+          for data in [a,b]:
+              print("Title:",re.findall(rb"<title[^>]*>(.*?)</title>",data,re.I)[:1])
+              print("Difference region:",repr(data[max(0,i-45):i+220]))
+              print("Tail:",repr(data[-280:]))
+          PY
+            curl -fsS -H 'Cache-Control: no-cache' "$base/index.html?verify=$GITHUB_RUN_ID" -o direct-http.html
+            sha256sum direct-http.html
+            exit 1
+          fi
           code=$(curl -sS -o existing-old.html -w '%{http_code}' "$base/old/")
           case "$code" in
             200) same_http current.html existing-old.html ;;
