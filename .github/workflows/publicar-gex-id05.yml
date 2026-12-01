@@ -1,0 +1,48 @@
+name: Publicar GEX ID-05
+on:
+  push:
+    branches: [main]
+    paths: [gex-release/index.html]
+permissions:
+  contents: read
+concurrency: gex-katapunta-release
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      FTP_HOST: ${{ secrets.GODADDY_FTP_SERVER }}
+      FTP_USER: ${{ secrets.GODADDY_FTP_USERNAME }}
+      LFTP_PASSWORD: ${{ secrets.GODADDY_FTP_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+      - name: Respaldar, verificar y promover GEX
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://gex.katapunta.com
+          old=d7ad3c676a9c79c0e139e0474c8dcf049c4984ad9f9b75e4f6127a8d855884db
+          new=8231164d5c3346acc9e8ce67a064578ba6d8cbd72dc846172c4cb0635f242111
+          verify() { printf '%s  %s\n' "$1" "$2" | sha256sum -c -; }
+          ftp() { lftp --env-password -u "$FTP_USER" "ftp://$FTP_HOST" -e "set cmd:fail-exit yes; set net:max-retries 1; set ftp:ssl-force yes; set ftp:ssl-protect-data yes; cd gex-public; $1; bye"; }
+          verify "$new" gex-release/index.html
+          curl -fsS "$base/?verify=$GITHUB_RUN_ID" -o current.html
+          verify "$old" current.html
+          ftp 'get index.html -o hosted.html'
+          verify "$old" hosted.html
+          code=$(curl -sS -o existing-old.html -w '%{http_code}' "$base/old/")
+          case "$code" in
+            200) verify "$old" existing-old.html ;;
+            403|404) ftp 'mkdir -p old; put current.html -o old/index.html' ;;
+            *) exit 1 ;;
+          esac
+          curl -fsS "$base/old/?verify=$GITHUB_RUN_ID" -o backup.html
+          verify "$old" backup.html
+          ftp 'put gex-release/index.html -o index.id05.pending'
+          ftp 'get index.id05.pending -o staged.html'
+          verify "$new" staged.html
+          ftp 'mv index.id05.pending index.html'
+          if ! curl -fsS "$base/?verify=$GITHUB_RUN_ID" -o deployed.html || ! verify "$new" deployed.html; then
+            ftp 'put current.html -o index.rollback.pending; mv index.rollback.pending index.html'
+            exit 1
+          fi
