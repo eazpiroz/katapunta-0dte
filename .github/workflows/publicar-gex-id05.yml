@@ -16,6 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+      - run: npm install --no-save playwright
       - name: Respaldar, verificar y promover GEX
         shell: bash
         run: |
@@ -38,11 +39,36 @@ jobs:
           esac
           curl -fsS "$base/old/?verify=$GITHUB_RUN_ID" -o backup.html
           verify "$old" backup.html
+          cat > verify-browser.cjs <<'JS'
+          const {chromium}=require('playwright');
+          (async()=>{
+            const browser=await chromium.launch({channel:'chrome',headless:true});
+            try{
+              const page=await browser.newPage();
+              const errors=[];
+              page.on('pageerror',e=>errors.push(e.message));
+              await page.goto(process.argv[2],{waitUntil:'domcontentloaded'});
+              for(const tab of ['Overview','Classic','State','Research','Orderflow','Closing Intelligence','Backtesting','System Health']){
+                await page.getByRole('button',{name:tab,exact:true}).click({timeout:5000});
+              }
+              if(process.argv[3]==='id05'){
+                await page.getByRole('button',{name:'State',exact:true}).click();
+                await page.getByLabel('Vista',{exact:true}).selectOption('Heatmap');
+                await page.getByLabel('Paneles',{exact:true}).selectOption('compare');
+                await page.getByLabel('Resolución',{exact:true}).selectOption('5');
+                await page.getByRole('button',{name:'120 min',exact:true}).click();
+                await page.waitForFunction(()=>[...document.querySelectorAll('canvas')].filter(c=>c.width>300).length===2);
+              }
+              if(errors.length)throw Error(errors.join('; '));
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          node verify-browser.cjs "$base/old/?verify=$GITHUB_RUN_ID"
           ftp 'put gex-release/index.html -o index.id05.pending'
           ftp 'get index.id05.pending -o staged.html'
           verify "$new" staged.html
           ftp 'mv index.id05.pending index.html'
-          if ! curl -fsS "$base/?verify=$GITHUB_RUN_ID" -o deployed.html || ! verify "$new" deployed.html; then
+          if ! curl -fsS "$base/?verify=$GITHUB_RUN_ID" -o deployed.html || ! verify "$new" deployed.html || ! node verify-browser.cjs "$base/?verify=$GITHUB_RUN_ID" id05; then
             ftp 'put current.html -o index.rollback.pending; mv index.rollback.pending index.html'
             exit 1
           fi
