@@ -7,7 +7,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   synthetic-ftps:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
       - uses: actions/setup-node@v4
@@ -16,7 +16,7 @@ jobs:
       - name: Verificar tres cortes sintéticos por FTPS
         shell: pwsh
         env:
-          FTP_SERVER: ${{ secrets.GODADDY_FTP_SERVER }}
+          FTP_SERVER: p3plzcpnl509326.prod.phx3.secureserver.net
           FTP_USERNAME: ${{ secrets.GODADDY_FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.GODADDY_FTP_PASSWORD }}
         run: |
@@ -67,14 +67,14 @@ jobs:
               throw Error('Indica un directorio FTP sin credenciales en la URL; TLS es obligatorio');
             const temp='feed-'+randomUUID()+'.tmp';
             if(!/^(manifest\.json|feed\.json|cut-[a-f0-9]{64}\.json)$/.test(name))throw Error('Nombre remoto inv�lido');
-            const options=['--silent','--fail','--ssl-reqd','--proto','=ftp','--connect-timeout','10',
+            const options=['--silent','--fail','--ssl-reqd','--proto','=ftp','--connect-timeout','20',
               '--max-time','40','--netrc-file',netrc];
             const staged=new URL(temp,url).href;
-            const result=spawnSync('curl.exe',[...options,'--upload-file',file,staged],{windowsHide:true});
+            const result=spawnSync('curl',[...options,'--write-out','TCP=%{time_connect}s TLS=%{time_appconnect}s FTP=%{response_code} bytes=%{size_upload}', '--upload-file',file,staged],{windowsHide:true,encoding:'utf8'});
             if(result.error||result.status!==0)throw Error('FTPS no public�: revisa ruta, permisos y TLS. C�digo '+result.status);
-            const checked=spawnSync('curl.exe',[...options,staged],{windowsHide:true,maxBuffer:8*1024*1024});
+            const checked=spawnSync('curl',[...options,staged],{windowsHide:true,maxBuffer:8*1024*1024});
             if(checked.status!==0||digest(checked.stdout)!==digest(fs.readFileSync(file)))throw Error('FTPS: lectura de verificaci�n no coincide');
-            const promoted=spawnSync('curl.exe',[...options,'--quote','+RNFR '+temp,'--quote','+RNTO '+name,
+            const promoted=spawnSync('curl',[...options,'--quote','+RNFR '+temp,'--quote','+RNTO '+name,
               '--list-only',target],{windowsHide:true});
             if(promoted.status!==0)throw Error('FTPS: promoci�n remota sin confirmar');
           }
@@ -200,7 +200,7 @@ jobs:
           const netrc=path.join(dir,'gex-staging.netrc');
           try{
             fs.writeFileSync(netrc,'machine '+endpoint.hostname+' login '+quote(user)+' password '+quote(password)+'\n',{flag:'wx',mode:0o600});
-            const env={...process.env,ID06_STAGING_FTP_DIR:'ftp://'+endpoint.hostname+':21/gex-remote-staging/',ID06_REMOTE_NETRC:netrc};
+            const env={...process.env,TEMP:dir,ID06_STAGING_FTP_DIR:'ftp://'+endpoint.hostname+':21/gex-remote-staging/',ID06_REMOTE_NETRC:netrc};
             delete env.FTP_SERVER;delete env.FTP_USERNAME;delete env.FTP_PASSWORD;
             const child=require('node:child_process').spawnSync(process.execPath,[path.join(__dirname,'prueba-ftps.cjs'),'--ftps'],{env,stdio:'inherit'});
             process.exitCode=child.status??1;
