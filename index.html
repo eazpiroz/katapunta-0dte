@@ -25,6 +25,7 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 </head>
 <body>
 <div id="app"><div style="color:#93A9A9;background:#0B1617;font-family:Poppins,system-ui,sans-serif;padding:24px;min-height:100vh">Cargando lectura…</div></div>
+<div id="gexbot-state-card"></div>
 <template id="tpl">
 <div style="background: transparent; color: #F2EFE8; font-family: 'Poppins', system-ui, sans-serif; min-height: 100vh; padding: 16px 20px 40px; box-sizing: border-box">
 <div style="max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px">
@@ -1539,6 +1540,106 @@ class Component extends DCLogic {
 
 window.__boot(Component);
 window.__load();
+</script>
+
+<script>
+// === GEXBOT STATE · GATEWAY (candidato, 2-dic-2026) ===
+// Aislado a propósito: NO toca DATA/AUTO/TAPE/LIVE_DATA/merge()/render()/
+// Component ni el <template id="tpl"> existentes. Lee EXCLUSIVAMENTE
+// gexbot_state.json (rama live). Cero GET a Gexbot ni al Gateway: el
+// navegador solo lee el archivo ya publicado en GitHub. Si este bloque
+// falla por cualquier motivo, el resto del Flight Deck sigue intacto.
+(function () {
+  const GEXSTATE_URLS = [
+    'https://api.github.com/repos/eazpiroz/katapunta-0dte/contents/gexbot_state.json?ref=live',
+    'https://raw.githubusercontent.com/eazpiroz/katapunta-0dte/live/gexbot_state.json'
+  ];
+  const PERFIL_ORDEN = [
+    ['gex_zero', 'GEX'], ['delta_zero', 'Delta'], ['gamma_zero', 'Gamma'],
+    ['vanna_zero', 'Vanna'], ['charm_zero', 'Charm']
+  ];
+  let ultimo = null;
+
+  function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+  function fmtET(iso) {
+    try {
+      return new Intl.DateTimeFormat('es-MX', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(iso)) + ' ET';
+    } catch (e) { return iso || '—'; }
+  }
+
+  function pintar() {
+    const el = document.getElementById('gexbot-state-card');
+    if (!el) return;
+    if (!ultimo) { el.innerHTML = ''; return; } // sin feed: tarjeta oculta por completo
+
+    const vencido = ultimo.expires_at ? (new Date() > new Date(ultimo.expires_at)) : false;
+    const pillTxt = vencido ? 'VENCIDO' : 'VIGENTE';
+    const pillCol = vencido ? '#F07F74' : '#5FD4A0';
+
+    let filas = '';
+    for (const [clave, nombre] of PERFIL_ORDEN) {
+      const p = (ultimo.profiles || {})[clave];
+      if (!p || !p.disponible) {
+        filas += `<div style="display:flex;justify-content:space-between;padding:4px 0;color:#93A9A9;">
+          <span>${nombre}</span><span>— sin perfil</span></div>`;
+        continue;
+      }
+      let valorTxt, valorCol = '#93A9A9';
+      if (clave === 'gex_zero') {
+        if (p.nivel_cruce_signo_state != null) {
+          valorTxt = Number(p.nivel_cruce_signo_state).toLocaleString('en-US', { maximumFractionDigits: 1 });
+          valorCol = '#F2EFE8';
+        } else {
+          valorTxt = 'sin cruce de cero en el rango';
+        }
+      } else {
+        const c = p.coverage || {};
+        valorTxt = (c.min_strike != null && c.max_strike != null)
+          ? `cobertura ${c.min_strike}–${c.max_strike} (${c.strikes ?? '?'} strikes)`
+          : 'solo procedencia';
+      }
+      filas += `<div style="display:flex;justify-content:space-between;padding:4px 0;border-top:1px solid #1E3739;">
+        <span style="color:#93A9A9;">${nombre}</span>
+        <span style="font-family:'IBM Plex Mono',monospace;color:${valorCol};">${esc(valorTxt)}</span>
+      </div>`;
+    }
+
+    el.innerHTML = `
+      <details style="background:#112123;border:1px solid #1E3739;border-radius:8px;margin:12px 0;color:#F2EFE8;font-family:Poppins,system-ui,sans-serif;">
+        <summary style="color:#5CC1BF;letter-spacing:.2em;text-transform:uppercase;font-size:11px;padding:10px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;">
+          <span>GEXBOT STATE · GATEWAY</span>
+          <span style="font-size:10px;padding:2px 8px;border-radius:999px;background:${pillCol}22;color:${pillCol};border:1px solid ${pillCol};">${pillTxt}</span>
+        </summary>
+        <div style="padding:0 14px 14px;font-size:13px;">
+          <div style="color:#93A9A9;font-size:11px;margin:6px 0 10px;">
+            Datos al ${esc(fmtET(ultimo.origin_at))} · vence ${esc(fmtET(ultimo.expires_at))}<br>
+            ${esc(ultimo.procedencia || '')}
+          </div>
+          ${filas}
+          <div style="color:#93A9A9;font-size:10px;margin-top:10px;">
+            Solo cruce de signo State acreditado (gex_zero). No es Zero Gamma Classic.
+            Magnitudes con unidades no verificadas: no se muestran.
+            snapshot ${esc((ultimo.snapshot_id || '').slice(0, 12))}…
+          </div>
+        </div>
+      </details>`;
+  }
+
+  async function cargarGexbotState() {
+    for (const u of GEXSTATE_URLS) {
+      try {
+        const r = await fetch(u, { headers: { Accept: 'application/vnd.github.raw+json' }, cache: 'no-cache' });
+        if (r.ok) { ultimo = JSON.parse(await r.text()); break; }
+      } catch (e) { console.error('gexbot_state fetch', e); }
+    }
+    pintar();
+  }
+
+  cargarGexbotState();
+  setInterval(cargarGexbotState, 45000); // misma cadencia que auto.json/tape.json
+  setInterval(pintar, 5000); // re-evalúa VENCIDO contra el reloj del navegador sin refetch
+})();
 </script>
 </body>
 </html>
