@@ -1,0 +1,212 @@
+name: GEX FTPS staging sintético
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: gex-ftps-staging-sintetico
+  cancel-in-progress: false
+jobs:
+  synthetic-ftps:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verificar tres cortes sintéticos por FTPS
+        shell: pwsh
+        env:
+          FTP_SERVER: ${{ secrets.GODADDY_FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.GODADDY_FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.GODADDY_FTP_PASSWORD }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'gex-ftps-synthetic'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          @'
+          const fs=require('node:fs');
+          const path=require('node:path');
+          const {randomUUID,createHash}=require('node:crypto');
+          const {spawnSync}=require('node:child_process');
+          
+          const keys=['gex_zero','delta_zero','gamma_zero','vanna_zero','charm_zero'];
+          const fields=(object,names)=>Object.fromEntries(names.filter(k=>Object.hasOwn(object??{},k)).map(k=>[k,object[k]]));
+          const instant=x=>typeof x==='string'?Date.parse(x):NaN;
+          const numericCoverage=(value,names)=>Object.fromEntries(names.filter(k=>Number.isFinite(value?.[k])).map(k=>[k,value[k]]));
+          
+          function safeCut(entry,source){
+            const s=entry?.snapshot;
+            if(s?.source!==source||!/^[a-f0-9]{64}$/.test(entry.id)||!Number.isFinite(instant(s.origin_at)))throw Error('Corte incompatible');
+            const snapshot=fields(s,['id','source','schema','ticker','dte','upstream_snapshot_id','quantitative_use',
+              'origin_at','received_at','expires_at','source_skew_s','expectedMove','manifest']);
+            snapshot.profiles=Object.fromEntries(keys.map(key=>{
+              const p=s.profiles[key];
+              if(!Array.isArray(p?.rows))throw Error('Perfil incompleto');
+              const profile=fields(p,['origin_at','received_at','unit','nodeDivisor']);
+              profile.rows=p.rows.map(r=>{
+                if(!Number.isFinite(r.strike)||!(r.value===null||Number.isFinite(r.value)))throw Error('Fila inv�lida');
+                return {strike:r.strike,value:r.value};
+              });
+              if(Array.isArray(p.nodes))profile.nodes=p.nodes.map(n=>numericCoverage(n,['strike','value','eligible_sides']));
+              return [key,profile];
+            }));
+            snapshot.coverage=source==='gexbot_state_original'
+              ?{common_strikes:s.coverage.common_strikes,series:Object.fromEntries(keys.map(k=>[k,numericCoverage(s.coverage.series[k],['strikes','numeric'])]))}
+              :numericCoverage(s.coverage,['universe','eligible','valid_fresh','oi_observed','oi_total','oi_represented','volume_total','volume_represented']);
+            const out={id:entry.id,snapshot};
+            if(source==='qe03_schwab'&&Number.isFinite(entry.spot?.price)&&Number.isFinite(entry.spot?.at))
+              out.spot={...numericCoverage(entry.spot,['price','at','lagSeconds']),source:'Schwab + QE-03'};
+            return out;
+          }
+          
+          const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+          const cutName=id=>'cut-'+id+'.json';
+          
+          function publish(file,target,netrc,name='feed.json'){
+            const url=new URL(target);
+            if(url.protocol!=='ftp:'||url.username||url.password||url.search||url.hash||!target.endsWith('/'))
+              throw Error('Indica un directorio FTP sin credenciales en la URL; TLS es obligatorio');
+            const temp='feed-'+randomUUID()+'.tmp';
+            if(!/^(manifest\.json|feed\.json|cut-[a-f0-9]{64}\.json)$/.test(name))throw Error('Nombre remoto inv�lido');
+            const options=['--silent','--fail','--ssl-reqd','--proto','=ftp','--connect-timeout','10',
+              '--max-time','40','--netrc-file',netrc];
+            const staged=new URL(temp,url).href;
+            const result=spawnSync('curl.exe',[...options,'--upload-file',file,staged],{windowsHide:true});
+            if(result.error||result.status!==0)throw Error('FTPS no public�: revisa ruta, permisos y TLS. C�digo '+result.status);
+            const checked=spawnSync('curl.exe',[...options,staged],{windowsHide:true,maxBuffer:8*1024*1024});
+            if(checked.status!==0||digest(checked.stdout)!==digest(fs.readFileSync(file)))throw Error('FTPS: lectura de verificaci�n no coincide');
+            const promoted=spawnSync('curl.exe',[...options,'--quote','+RNFR '+temp,'--quote','+RNTO '+name,
+              '--list-only',target],{windowsHide:true});
+            if(promoted.status!==0)throw Error('FTPS: promoci�n remota sin confirmar');
+          }
+          
+          function incremental({cuts,previous={},put,session,start,end,sync,allowLive=false,stopped=()=>false,now}){
+            const prior=new Map(previous.session===session?(previous.cuts??[]).map(c=>[c.id,c]):[]);
+            const rows=[];
+            for(const entry of cuts){
+              const cut=safeCut(entry,'gexbot_state_original');
+              const bytes=Buffer.from(JSON.stringify(cut));
+              const sha256=digest(bytes),s=cut.snapshot,file=cutName(cut.id);
+              if(prior.get(cut.id)?.sha256!==sha256)put(file,bytes);
+              rows.push({id:cut.id,file,sha256,...fields(s,['origin_at','received_at','expires_at','coverage'])});
+            }
+            now??=Date.now();
+            const pin=rows.find(c=>c.id===sync?.snapshot_id);
+            const active=!!(allowLive&&!stopped()&&start<=now&&now<end&&pin&&sync.sha256===pin.id&&
+              sync.origin_at===pin.origin_at&&sync.expires_at===pin.expires_at&&
+              instant(pin.received_at)<=instant(sync.issued_at)&&instant(sync.issued_at)<=now&&now<instant(pin.expires_at));
+            const manifest={schema:'katapunta.remote.manifest.v1',session,published_at:new Date(now).toISOString(),
+              capture:{active,ends_at:new Date(end).toISOString(),snapshot_id:active?pin.id:null,
+                expires_at:active?new Date(Math.min(end,instant(pin.expires_at))).toISOString():null},cuts:rows};
+            put('manifest.json',Buffer.from(JSON.stringify(manifest)));
+            return manifest;
+          }
+          
+          module.exports={incremental,publish};
+          '@ | Set-Content -LiteralPath (Join-Path $dir 'publish.cjs') -Encoding utf8NoBOM
+          @'
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          const path=require('node:path');
+          const {randomUUID,createHash}=require('node:crypto');
+          const {setTimeout:wait}=require('node:timers/promises');
+          const {incremental,publish}=require('./publish.cjs');
+          
+          const send=process.argv.includes('--ftps');
+          const target=process.env.ID06_STAGING_FTP_DIR;
+          const netrc=process.env.ID06_REMOTE_NETRC;
+          const endpoint='https://gex.katapunta.com/remoto-v1/demo/data.php';
+          const keys=['gex_zero','delta_zero','gamma_zero','vanna_zero','charm_zero'];
+          const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+          const iso=ms=>new Date(ms).toISOString();
+          
+          async function main(){
+            if(send&&(!target||!new URL(target).pathname.endsWith('/gex-remote-staging/')||
+              !netrc||!path.isAbsolute(netrc)||!fs.existsSync(netrc)))throw Error('Falta la ruta FTPS de staging o la credencial local netrc.');
+            const dir=fs.mkdtempSync(path.join(process.env.TEMP,'gex-ftps-suite-'));
+            const started=Date.now(),session=iso(started).slice(0,10),run=randomUUID(),cuts=[];
+            let previous={}, now=started, sequence=[];
+            function fresh(number){
+              const origin=(Math.floor(now/1000)-3)*1000,id=sha('synthetic:'+run+':'+number);
+              const profiles=Object.fromEntries(keys.map((k,i)=>[k,{
+                origin_at:iso(origin),received_at:iso(origin+1000),unit:null,
+                rows:[{strike:7300,value:number*10+i},{strike:7310,value:-number-i}]
+              }]));
+              return {id,snapshot:{schema:'katapunta.gex.gateway.snapshot.v1',source:'gexbot_state_original',ticker:'SPX',dte:0,
+                upstream_snapshot_id:id,quantitative_use:'blocked_unverified_units',source_skew_s:0,
+                origin_at:iso(origin),received_at:iso(origin+1000),expires_at:iso(origin+60000),
+                profiles,coverage:{common_strikes:2,series:Object.fromEntries(keys.map(k=>[k,{strikes:2,numeric:2}]))}}};
+            }
+            function transfer(stop=false){
+              const cut=cuts.at(-1),s=cut.snapshot,written=[];
+              previous=incremental({cuts,previous,put(name,bytes){
+                if(name==='manifest.json')bytes=Buffer.from(JSON.stringify({...JSON.parse(bytes),classification:'synthetic-test'}));
+                const file=path.join(dir,name);
+                fs.writeFileSync(file,bytes);written.push(name);
+                if(send)publish(file,target,netrc,name);
+              },session,start:started-10000,end:started+360000,now,allowLive:true,stopped:()=>stop,
+              sync:{snapshot_id:cut.id,sha256:cut.id,origin_at:s.origin_at,expires_at:s.expires_at,issued_at:iso(now)}});
+              assert.equal(written.at(-1),'manifest.json');
+              for(const entry of previous.cuts)assert.equal(sha(fs.readFileSync(path.join(dir,entry.file))),entry.sha256);
+              return written;
+            }
+            async function verifyLive(active){
+              if(!send)return;
+              const response=await fetch(endpoint,{headers:{'X-QE03-View':'LIVE STATE'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+              assert.ok(response.ok,'Hosting devolvi� HTTP '+response.status);
+              const data=await response.json();
+              assert.equal(data.history.snapshots.length,cuts.length);
+              assert.equal(new Set(data.history.snapshots.map(x=>x.id)).size,cuts.length);
+              assert.equal(data.state.enabled,active);
+              if(active)assert.equal(data.state.cut.id,sha('synthetic:'+Date.parse(cuts.at(-1).snapshot.origin_at)/1000));
+              sequence.push({http:response.status,cortes:cuts.length,simulacion:active});
+              console.log(JSON.stringify(sequence.at(-1)));
+            }
+            for(let i=1;i<=3;i++){
+              now=send?Date.now():started+(i-1)*90000;
+              cuts.push(fresh(i));
+              assert.equal(transfer().length,2);
+              assert.equal(previous.capture.active,true);
+              await verifyLive(true);
+              if(i===1){
+                if(send)await wait(Math.max(0,Date.parse(cuts[0].snapshot.expires_at)-Date.now())+1200);
+                await verifyLive(false);
+              }else if(send)await wait(7000);
+            }
+            assert.deepEqual(transfer(),['manifest.json']);
+            await verifyLive(true);
+            assert.deepEqual(transfer(true),['manifest.json']);
+            assert.equal(previous.capture.active,false);
+            await verifyLive(false);
+            if(send)console.log('FTPS y HTTP acreditados: tres cortes, SHA-256, deduplicaci�n, caducidad y STOP.');
+            else console.log('Simulaci�n local: tres cortes, SHA-256, deduplicaci�n y STOP.');
+            fs.writeFileSync(path.join(dir,'resultado.json'),JSON.stringify({ftps:send,observaciones:sequence},null,2));
+            console.log('Evidencia: '+dir);
+          }
+          main().catch(error=>{console.error(error.message);process.exitCode=1;});
+          '@ | Set-Content -LiteralPath (Join-Path $dir 'prueba-ftps.cjs') -Encoding utf8NoBOM
+          @'
+          const fs=require('node:fs'),path=require('node:path');
+          const dir=process.env.RUNNER_TEMP;
+          const [host,user,password]=['FTP_SERVER','FTP_USERNAME','FTP_PASSWORD'].map(k=>process.env[k]);
+          if(!host||!user||!password)throw Error('Faltan secretos FTP del repositorio');
+          const endpoint=new URL(host.includes('://')?host:'ftp://'+host);
+          if(!['ftp:','ftps:'].includes(endpoint.protocol)||endpoint.username||endpoint.password||
+            endpoint.search||endpoint.hash||(endpoint.pathname&&endpoint.pathname!=='/')||(endpoint.port&&endpoint.port!=='21'))
+            throw Error('El secreto FTP_SERVER debe indicar el servidor FTPS explícito, puerto 21');
+          function quote(value){
+            if(/[\r\n\0]/.test(value))throw Error('Formato de credencial no compatible');
+            return '"'+value.replaceAll('\\','\\\\').replaceAll('"','\\"')+'"';
+          }
+          const netrc=path.join(dir,'gex-staging.netrc');
+          try{
+            fs.writeFileSync(netrc,'machine '+endpoint.hostname+' login '+quote(user)+' password '+quote(password)+'\n',{flag:'wx',mode:0o600});
+            const env={...process.env,ID06_STAGING_FTP_DIR:'ftp://'+endpoint.hostname+':21/gex-remote-staging/',ID06_REMOTE_NETRC:netrc};
+            delete env.FTP_SERVER;delete env.FTP_USERNAME;delete env.FTP_PASSWORD;
+            const child=require('node:child_process').spawnSync(process.execPath,[path.join(__dirname,'prueba-ftps.cjs'),'--ftps'],{env,stdio:'inherit'});
+            process.exitCode=child.status??1;
+          }finally{
+            if(fs.existsSync(netrc))fs.unlinkSync(netrc);
+          }
+          '@ | Set-Content -LiteralPath (Join-Path $dir 'run.cjs') -Encoding utf8NoBOM
+          node (Join-Path $dir 'run.cjs')
+          exit $LASTEXITCODE
