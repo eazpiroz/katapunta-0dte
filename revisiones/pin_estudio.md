@@ -23,3 +23,6 @@
 ## 2026-12-01
 - 12–13 h: centro γ vol (3.0 pts; strike más cercano 3.2) · 13–14 h: precio del momento (2.1; strike más cercano 2.3) · 14–14:30: strike más cercano y precio del momento empatados (3.6) · 14:30–15: punto medio majors propios (2.1).
 - Acumulado 12–15 h (18 días): precio del momento sigue primero (17.3), centro γ vol 18.1, strike más cercano 18.3; el imán sigue último entre los de muestra completa (51.8). El PIN del tablero erró 4.7–18.1 pts hoy (acum. 36.2). Día γ+ de rango (cierre 7,404.7), así que casi cualquier candidato cerca del precio gana: poca información. Sin serie de perfil γ (gexbot) hoy: la corrida no tuvo sesión de Chrome.
+
+## 2026-12-02
+Mejor PIN por franja: 12–13 max pain vol (3.6 pts); 13–14 y 14–14:30 PIN del tablero / major− propio (1.5); 14:30–15 PIN del tablero (1.5). Un solo día γ+ tranquilo; acumulado 12–15 h gana "precio del momento" (17.2) sobre PIN del tablero (34.4). Muestra chica.
