@@ -26,3 +26,7 @@
 
 ## 2026-12-02
 Mejor PIN por franja: 12–13 max pain vol (3.6 pts); 13–14 y 14–14:30 PIN del tablero / major− propio (1.5); 14:30–15 PIN del tablero (1.5). Un solo día γ+ tranquilo; acumulado 12–15 h gana "precio del momento" (17.2) sobre PIN del tablero (34.4). Muestra chica.
+
+## 2026-12-03
+- 12–13 h: centro γ vol (5.7 pts; PIN del tablero 5.9) · 13–14 h: imán (4.4) · 14–14:30: imán (5.6) · 14:30–15: imán (3.7).
+- Acumulado 12–15 h (20 días): precio del momento 16.6, centro γ vol 17.3, strike más cercano 17.4; imán 46.9. El PIN del tablero erró 55.9 pts desde las 13:00 porque usó el major− de la única lectura del perfil γ (09:59 CDMX). Sin serie de perfil γ: no había sesión de Chrome en la corrida. Muestra chica.
