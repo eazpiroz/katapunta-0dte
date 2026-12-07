@@ -68,6 +68,7 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 </div>
 </header>
 
+<template data-k="if" value="{{showReading}}">
 <template data-k="if" value="{{isSimple}}" hint-placeholder-val="{{true}}">
 <section aria-label="Lectura del día" style="display: flex; flex-direction: column; gap: 6px">
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px">
@@ -372,6 +373,7 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 </section>
 </template>
 
+</template>
 <template data-k="if" value="{{tp.on}}" hint-placeholder-val="{{false}}">
 <section aria-label="Tape de opciones" style="background: #112123; border: 1px solid #1E3739; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
 <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap">
@@ -577,8 +579,27 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
   class DCLogic { constructor(p) { this.props = p || {}; this.state = {}; } setState(s) { Object.assign(this.state, s); paint(); } }
   window.DCLogic = DCLogic;
   let comp;
-  function paint() { if (!comp || !window.LIVE_DATA) return; const f = document.createDocumentFragment();
-    try { render(tpl.content, comp.renderVals(), f); mount.replaceChildren(f); } catch (e) { console.error(e); } }
+  function paintUnavailable(text) {
+    const msg = document.createElement('div');
+    msg.setAttribute('role','status');
+    msg.style.cssText = 'color:#93A9A9;background:#0B1617;font-family:Poppins,system-ui,sans-serif;padding:24px;min-height:100vh';
+    msg.textContent = text;
+    mount.replaceChildren(msg);
+  }
+  function paint() {
+    if (!comp) return;
+    if (!window.LIVE_DATA) return paintUnavailable('Lectura aún no disponible. Reintentando automáticamente.');
+    try {
+      const scope = comp.renderVals();
+      if (!scope) return paintUnavailable('Lectura incompleta. Sin niveles acreditados. Reintentando automáticamente.');
+      const fragment = document.createDocumentFragment();
+      render(tpl.content, scope, fragment);
+      mount.replaceChildren(fragment);
+    } catch (error) {
+      console.error(error);
+      paintUnavailable('Lectura no disponible. Reintentando automáticamente.');
+    }
+  }
   window.__boot = C => { comp = new C({}); paint(); };
   let lastD = '', lastA = '', DATA = null, AUTO = null, TAPE = null;
   const TAPE_URLS = ['https://api.github.com/repos/eazpiroz/katapunta-0dte/contents/tape.json?ref=live', 'https://raw.githubusercontent.com/eazpiroz/katapunta-0dte/live/tape.json'];
@@ -609,10 +630,15 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
   }
   async function load() {
     try {
-      const r = await fetch('data.json?t=' + Date.now(), { cache: 'no-store' }); const t = await r.text();
-      if (t !== lastD) { lastD = t; const d = JSON.parse(t);
+      const r = await fetch('data.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw Error('data_http_' + r.status);
+      const t = await r.text();
+      if (t !== lastD) { const d = JSON.parse(t);
+        if (!d || typeof d !== 'object' || Array.isArray(d)) throw Error('data_shape');
         if (d.build && d.build !== window.BUILD && !location.search.includes(d.build)) { location.replace(location.pathname + '?v=' + d.build); return; }
-        DATA = d; }
+        DATA = d; lastD = t;
+        window.LIVE_DATA = merge(); paint();
+      }
     } catch (e) { console.error(e); }
     for (const u of AUTO_URLS) {
       try {
@@ -1128,10 +1154,15 @@ class Component extends DCLogic {
     const etOff = (() => { try { const now = new Date(); const m = tz => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(now).map(x => [x.type, x.value])); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) / 60000; }; return Math.round(m('America/New_York') - m('America/Mexico_City')); } catch (e) { return 60; } })();
     const fmtET = mn => { const m = ((Math.round(mn) + etOff) % 1440 + 1440) % 1440; return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); };
     const toMin = s => { const p = String(s).split(':'); return +p[0] * 60 + +p[1]; };
-    const L = LIVE.on && LIVE[tk] && LIVE[tk].reads.length ? LIVE[tk] : null;
-    const lr = L ? L.reads[L.reads.length - 1] : null;
+    let L = LIVE.on && Array.isArray(LIVE[tk]?.reads) && LIVE[tk].reads.length ? LIVE[tk] : null;
+    let lr = L ? L.reads[L.reads.length - 1] : null;
     // 12-nov: una lectura manual sin cadena (recolector caído) no trae em/vix/rows…; se completan con la última lectura que sí los tenga
     if (lr) for (let i = L.reads.length - 2; i >= 0; i--) { const pr = L.reads[i]; for (const k in pr) if (lr[k] == null) lr[k] = pr[k]; }
+    const blockedReading = LIVE.on && (!lr || !Number.isFinite(lr.px) ||
+      !Array.isArray(lr.em) || lr.em.length !== 2 || !lr.em.every(Number.isFinite) ||
+      lr.em[0] >= lr.em[1] ||
+      ![lr.techo,lr.piso].every(level => Array.isArray(level) && Number.isFinite(level[0])));
+    if (blockedReading) { L = null; lr = null; }
     const ageG = (lr && lr.gt) ? toMin(lr.t) - toMin(lr.gt) : null;   // 21-nov (#6): edad del perfil γ en minutos
     const gOld = ageG != null && ageG > 50, gAmb = ageG != null && ageG > 30;
     let liveCfg = null, liveRows = null;
@@ -1502,7 +1533,10 @@ class Component extends DCLogic {
       gexPressed: mode === 'gex' ? 'true' : 'false',
       gexBtnStyle: mode === 'gex' ? on : off,
       chart: buildChart(liveCfg || CH[tk], tk, isSimple),
-      status, nextEv, readTxt, showToggle: !LIVE.on,
+      status: blockedReading ? {...status,txt:'Lectura incompleta'} : status,
+      nextEv: blockedReading && !DAY.agenda ? 'Calendario no disponible' : nextEv,
+      readTxt: blockedReading ? 'Sin niveles acreditados para ' + tk + '. Reintentando automáticamente.' : readTxt,
+      showReading: !blockedReading, showToggle: !LIVE.on,
       dayTitle: DAY.title || 'Lectura del lunes 2 de noviembre', emTag: LIVE.on ? 'EM hoy' : 'EM lun',
       isSimple, isFull: !isSimple,
       showSimple: () => this.setState({ view: 'simple' }),
