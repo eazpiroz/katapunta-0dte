@@ -20,12 +20,63 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 .kp-back{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;font:600 12px/1 "Poppins",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#5CC1BF;text-decoration:none;border:1px solid #1E3739;border-radius:999px;padding:9px 14px;min-height:36px;box-sizing:border-box;background:rgba(17,33,35,.7)}
 .kp-back:hover{border-color:#5CC1BF;color:#5CC1BF}
 .kp-back:focus-visible{outline:2px solid #5CC1BF;outline-offset:2px}
+/* P3 (3-dic, candidato canónico): en móvil, grid-template-columns: 52px minmax(0,1fr) 72px minmax(200px,22%)
+   exige al menos 52+72+200=324px solo para las columnas fijas/con piso — en viewports angostos (~360-400px)
+   eso supera el ancho disponible y la columna 1fr (la gráfica misma) se comprime a 0. Única regla nueva,
+   aislada, sin tocar la lógica JS de la gráfica: por debajo de 680px se apila en una columna. */
+@media (max-width: 680px) {
+  /* P2 (4-dic, segunda auditoría): la 3a columna (eje de precio + etiquetas de nivel) a 44px
+     recortaba el mismo contenido que en escritorio (ver abajo, kp-chartgrid-main) -- se amplía
+     en la misma proporción para que la etiqueta quepa sin ser tapada por la 4a columna. */
+  .kp-chartgrid{grid-template-columns:28px 1fr 68px minmax(0,140px) !important}
+}
+/* 3-dic (candidato, auditoría visual independiente -- hallazgo real: la regla de
+   arriba ya evitaba el ancho 0, pero la 4a columna (escalera OI, minmax(0,140px))
+   seguía reservando hasta 140px de un viewport de ~316px útiles, dejando la gráfica
+   de precio en ~104px -- técnicamente > 0, pero no "ancho útil". Sin tocar el HTML ni
+   la lógica JS: en móvil la escalera baja de 4a columna a 2a fila, de ancho completo,
+   debajo de la gráfica -- que ahora sí recibe la mayoría del ancho disponible. Solo
+   afecta al contenedor del gráfico principal (.kp-chartgrid-main), no a las otras
+   filas que comparten la clase .kp-chartgrid (filtro, etiquetas). */
+@media (max-width: 680px) {
+  .kp-chartgrid-main{
+    /* P2 (4-dic, segunda auditoría, causa raíz): esta 3a columna (46px) es la MISMA columna
+       de escritorio (eje de precio + "N,NNN · OI N,NNN" de niveles agrupados) -- ver el ancho
+       ampliado de 72px a 112px más abajo. A 46px en móvil el recorte era aún peor. Se amplía a
+       70px: suficiente para el precio y para que el texto no quede tapado por la 4a columna
+       (que aquí baja de fila, así que ya no compite por el mismo ancho que la gráfica). Medido
+       contra el texto real ("N,NNN · OI N,NNN", ~17 car. en 12px bold) para que ya no se
+       recorte ni un pill agrupado, no solo el número de precio solo. */
+    grid-template-columns:24px 1fr 116px !important;
+    grid-template-rows:260px auto !important;
+    height:auto !important;
+  }
+  .kp-chartgrid-main > :nth-child(4){
+    grid-column:1 / -1 !important;
+    grid-row:2 !important;
+    height:150px !important;
+    overflow-y:auto !important;
+    border-top:1px solid #1E3739 !important;
+  }
+  /* P2 (4-dic, tercera auditoría, causa raíz): los pills (3a columna, chart.pills/chart.levels)
+     se pintan con `white-space: nowrap` y ancho de texto variable -- con 2 valores agrupados
+     ("N,NNN · OI N,NNN") ya cabían a 116px, pero un pill de 3+ valores agrupados (zero gamma +
+     2 muros en < 5 pts, por ejemplo) sigue siendo más ancho que la columna y se recorta contra
+     la 4a columna / el borde del viewport. En vez de truncar texto (perdería un nivel real),
+     se permite el salto de línea solo en móvil: el pill crece verticalmente, no se corta.
+  */
+  .kp-chartgrid-main > :nth-child(3) span{
+    white-space: normal !important;
+    max-width: 104px;
+    line-height: 1.2 !important;
+    word-break: break-word;
+  }
+}
 </style>
 
 </head>
 <body>
 <div id="app"><div style="color:#93A9A9;background:#0B1617;font-family:Poppins,system-ui,sans-serif;padding:24px;min-height:100vh">Cargando lectura…</div></div>
-<div id="gexbot-state-card"></div>
 <template id="tpl">
 <div style="background: transparent; color: #F2EFE8; font-family: 'Poppins', system-ui, sans-serif; min-height: 100vh; padding: 16px 20px 40px; box-sizing: border-box">
 <div style="max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px">
@@ -39,6 +90,8 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 <div style="font-size: 11px; font-weight: 500; letter-spacing: 0.2em; color: #5CC1BF; font-family: 'Poppins', sans-serif; font-weight: 600">FLIGHT DECK · 0DTE</div>
 <h1 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.02em">{{dayTitle}}</h1>
 <div style="font-size: 13px; color: #93A9A9; font-family: 'Lora', Georgia, serif; font-style: italic">{{d.subtitle}}</div>
+<div aria-label="Cierre de sesión (contrato de calendario)" style="font-size: 11px; color: #93A9A9">{{sessionCalendarTxt}}</div>
+<div aria-label="Identificador de versión y modo" style="font-size: 10px; color: #5F7B7B">{{buildTxt}}</div>
 </div>
 </div>
 <div role="group" aria-label="Elegir subyacente" style="display: flex; flex-wrap: wrap; background: #112123; border: 1px solid #1E3739; border-radius: 10px; padding: 3px; gap: 3px">
@@ -64,7 +117,7 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 <span style="{{status.dot}}"></span>
 {{status.txt}}
 </div>
-<span style="font-size: 11px; color: #93A9A9">{{readTxt}}</span>
+<span style="{{readTxtStyle}}">{{readTxt}}</span>
 </div>
 </header>
 
@@ -107,7 +160,7 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 <template data-k="if" value="{{lc.hasSpark}}" hint-placeholder-val="{{false}}">
 <div style="display: flex; align-items: stretch; gap: 2px; height: 56px">
 <template data-k="for" list="{{lc.spark}}" as="sp" hint-placeholder-count="10">
-<div style="{{sp.wrap}}"><div style="{{sp.wick}}"></div><div style="{{sp.body}}"></div><div style="{{sp.sma}}"></div></div>
+<div style="{{sp.wrap}}" title="{{sp.title}}"><div style="{{sp.wick}}"></div><div style="{{sp.body}}"></div><div style="{{sp.sma}}"></div></div>
 </template>
 </div>
 </template>
@@ -124,6 +177,9 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 </div>
 </template>
 <div style="font-size: 12px; color: #93A9A9; line-height: 1.4; white-space: pre-line">{{lc.note}}</div>
+<template data-k="if" value="{{lc.hasDetail}}" hint-placeholder-val="{{false}}">
+<details style="font-size: 11px"><summary style="cursor: pointer; color: #5CC1BF; outline: none">Metodología y detalle</summary><div style="white-space: pre-line; margin-top: 4px; color: #6E8786; line-height: 1.4">{{lc.detail}}</div></details>
+</template>
 </div>
 </template>
 </div>
@@ -188,7 +244,48 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 </template>
 </section>
 </template>
+</template>
 
+<!-- P1 (3-dic, candidato): panel GEXBOT STATE -- integra gexbot_state_client.mjs (ya
+     acreditado offline, 14/14, ver claude/candidato_gexbot_state_digitalocean_2026-12-03.md)
+     al motor de templates real. Visible en Simple y Completa (fuera de ambos `if`), a todo
+     el ancho, sin interferir con ningún otro panel -- igual que validado en el mockup
+     aislado. Nunca toca DATA/AUTO/TAPE, Papel Bot ni Régimen Gamma. -->
+<section aria-label="Gexbot State" style="background: #112123; border: 1px solid #1E3739; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px">
+<div style="display: flex; align-items: center; gap: 10px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em">GEXBOT STATE</h2>
+<span style="{{stateCard.pillStyle}}">{{stateCard.estadoTxt}}</span>
+</div>
+<button type="button" onClick="{{stateCard.toggleColapsar}}" style="background: transparent; border: 1px solid #1E3739; color: #93A9A9; border-radius: 8px; padding: 4px 10px; font-size: 11px; cursor: pointer">{{stateCard.toggleTxt}}</button>
+</div>
+<template data-k="if" value="{{stateCard.noColapsada}}" hint-placeholder-val="{{true}}">
+<template data-k="if" value="{{stateCard.esLive}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<template data-k="if" value="{{stateCard.tieneNivel}}" hint-placeholder-val="{{false}}">
+<div style="font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 20px; font-weight: 500">{{stateCard.nivelTxt}}</div>
+</template>
+<div style="font-size: 12px; color: #93A9A9; overflow-wrap: anywhere">{{stateCard.perfilesTxt}}</div>
+<div style="font-size: 11px; color: #6E8786">{{stateCard.vigenciaTxt}}</div>
+</div>
+</template>
+<template data-k="if" value="{{stateCard.esHistorico}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="font-size: 12px; color: #93A9A9; overflow-wrap: anywhere">Último dato bueno (histórico, ya no vigente) — {{stateCard.perfilesTxt}}</div>
+<div style="font-size: 11px; color: #6E8786">Nunca se usa el dato vencido como si fuera LIVE. {{stateCard.vigenciaTxt}}</div>
+</div>
+</template>
+<template data-k="if" value="{{stateCard.esAbstencion}}" hint-placeholder-val="{{false}}">
+<div style="font-size: 12px; color: #93A9A9">Sin dato válido ahora mismo (abstención{{stateCard.motivoTxt}}) — no se muestra ningún nivel hasta que vuelva un corte íntegro y fresco.</div>
+</template>
+<template data-k="if" value="{{stateCard.esDesconexion}}" hint-placeholder-val="{{false}}">
+<div style="font-size: 12px; color: #93A9A9">Desconectado del endpoint{{stateCard.motivoTxt}} — reintentando cada {{stateCard.pollSegTxt}}s.</div>
+</template>
+<div style="font-size: 11px; color: #6E8786; border-top: 1px solid #1E3739; padding-top: 8px">{{stateCard.procedenciaTxt}}</div>
+</template>
+</section>
+
+<template data-k="if" value="{{showReading}}">
 <section style="display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch">
 <div style="flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
 <div style="background: #112123; border: 1px solid #1E3739; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
@@ -230,10 +327,10 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 <span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; border-top: 2px dotted #E6B655"></span>Cierre vie</span>
 <span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; border-top: 1px solid #6E8786"></span>Máx / mín vie</span>
 </div>
-<div style="font-size: 11px; color: #93A9A9">Los puntos sobre el viernes marcan cuándo cambió un major en las lecturas de 15 min (Perfil γ, vencimiento 10/30); el detalle va abajo de la gráfica. En la zona del lunes, los niveles del vencimiento 11/02.</div>
+<div style="font-size: 11px; color: #93A9A9">Los puntos sobre la sesión previa (ejemplo) marcan cuándo cambió un major en las lecturas de 15 min (Perfil γ); el detalle va abajo de la gráfica. En la zona de la sesión siguiente (ejemplo), los niveles del vencimiento de ejemplo.</div>
 </template>
 
-<div role="img" aria-label="{{chart.aria}}" style="display: grid; grid-template-columns: 52px minmax(0, 1fr) 72px minmax(200px, 22%); height: 480px">
+<div role="img" aria-label="{{chart.aria}}" class="kp-chartgrid kp-chartgrid-main" style="display: grid; grid-template-columns: 52px minmax(0, 1fr) 112px minmax(200px, 22%); height: 480px">
 <div style="position: relative">
 <template data-k="for" list="{{chart.ticks}}" as="tk" hint-placeholder-count="4"><span style="{{tk.style}}">{{tk.label}}</span></template>
 </div>
@@ -293,7 +390,7 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 </div>
 </div>
 <template data-k="if" value="{{chart.hasSem}}" hint-placeholder-val="{{false}}">
-<div style="display: grid; grid-template-columns: 52px minmax(0, 1fr) 72px minmax(200px, 22%); align-items: center; font-size: 11px; color: #93A9A9">
+<div class="kp-chartgrid" style="display: grid; grid-template-columns: 52px minmax(0, 1fr) 112px minmax(200px, 22%); align-items: center; font-size: 11px; color: #93A9A9">
 <span style="font-weight: 600; letter-spacing: 0.06em">FILTRO</span>
 <svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-label="Historial del filtro de entrada por vela de 5 minutos" style="width: 100%; height: 12px; display: block">
 <path d="{{chart.semG}}" fill="#5FD4A0"></path>
@@ -305,7 +402,7 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 <span></span>
 </div>
 </template>
-<div style="display: grid; grid-template-columns: 52px minmax(0, 1fr) 72px minmax(200px, 22%); font-size: 11px; color: #93A9A9">
+<div class="kp-chartgrid" style="display: grid; grid-template-columns: 52px minmax(0, 1fr) 112px minmax(200px, 22%); font-size: 11px; color: #93A9A9">
 <span></span>
 <div style="position: relative; height: 16px">
 <template data-k="for" list="{{chart.xt}}" as="x" hint-placeholder-count="6"><span style="{{x.style}}">{{x.label}}</span></template>
@@ -319,6 +416,9 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 <template data-k="if" value="{{isFull}}" hint-placeholder-val="{{false}}">
 <div style="background: #112123; border: 1px solid #1E3739; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto">
 <h2 style="margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em">Dónde coinciden las fuentes</h2>
+<template data-k="if" value="{{sinDatosHoy}}" hint-placeholder-val="{{true}}">
+<div style="font-size: 12px; color: #93A9A9; background: #0D1B1D; border: 1px solid #1E3739; border-radius: 8px; padding: 10px 12px">Sin datos de hoy conectados a este panel · no se muestra el ejemplo como si fuera actual (candidato P0, 3-dic-2026)</div>
+</template>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px">
 <template data-k="for" list="{{d.confluence}}" as="c" hint-placeholder-count="3">
 <div style="display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid #1E3739">
@@ -369,7 +469,14 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 </template>
 </div>
 </div>
-<div style="font-size: 11px; color: #93A9A9; line-height: 1.5; border-top: 1px solid #1E3739; padding-top: 8px">Reglas fijas: iron condor con gamma positiva por volumen, sin momentum y VIX bajando (cortos en delta 15). Verticales vendidos detrás del techo/piso y del delta 15, a favor del momentum. Verticales comprados solo con momentum fuerte alineado en 5m, 15m y 1H, mejor si acelera o hay gamma negativa. Alas de 10 (15 con VIX &gt; 20, crédito mínimo 1.80); precios a mitad de la cadena. Describe el entorno; no es recomendación de entrada. Detalle técnico, agenda completa y bitácora en la vista Completa.</div>
+<!-- P2 (4-dic, segunda auditoría, hallazgo P2.4): este párrafo fijo (metodología, sin cifras
+     de la lectura de hoy) estaba siempre visible. Mismo patrón que Régimen Gamma/PIN/TOP10:
+     se vuelve desplegable, texto sin recortar.
+     P1 (4-dic, cuarta auditoría): se quita la última frase ("...en la vista Completa") -- la
+     vista Completa (botón "Completa") se oculta siempre que `LIVE.on` (showToggle: !LIVE.on),
+     que es precisamente cuando este párrafo se muestra, así que prometía una navegación que en
+     ese momento nunca es accesible. -->
+<details style="font-size: 11px; color: #93A9A9; border-top: 1px solid #1E3739; padding-top: 8px"><summary style="cursor: pointer; color: #5CC1BF; outline: none">Reglas y metodología</summary><div style="line-height: 1.5; margin-top: 4px">Reglas fijas: iron condor con gamma positiva por volumen, sin momentum y VIX bajando (cortos en delta 15). Verticales vendidos detrás del techo/piso y del delta 15, a favor del momentum. Verticales comprados solo con momentum fuerte alineado en 5m, 15m y 1H, mejor si acelera o hay gamma negativa. Alas de 10 (15 con VIX &gt; 20, crédito mínimo 1.80); precios a mitad de la cadena. Describe el entorno; no es recomendación de entrada.</div></details>
 </section>
 </template>
 
@@ -457,6 +564,9 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 <div style="flex: 1 1 420px; min-width: 0; background: #112123; border: 1px solid #1E3739; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 12px">
 <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap">
 <h2 style="margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em">Técnico multi-timeframe</h2>
+<template data-k="if" value="{{sinDatosHoy}}" hint-placeholder-val="{{true}}">
+<div style="font-size: 12px; color: #93A9A9; background: #0D1B1D; border: 1px solid #1E3739; border-radius: 8px; padding: 10px 12px">Sin datos de hoy conectados a este panel · no se muestra el ejemplo como si fuera actual (candidato P0, 3-dic-2026)</div>
+</template>
 <span style="font-size: 12px; color: #93A9A9">{{d.sym}} al cierre {{d.closeTxt}}</span>
 </div>
 <div style="overflow-x: auto">
@@ -486,12 +596,14 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 </table>
 </div>
 <div style="font-size: 12px; color: #93A9A9">Azul: precio arriba de la media · naranja: precio debajo · RSI &lt; 40 naranja, &gt; 60 azul</div>
-<div style="font-size: 11px; color: #93A9A9; border-top: 1px solid #1E3739; padding-top: 8px">Fuente: TradingView · cierre vie 30-oct</div>
 </div>
 
 <div style="flex: 1 1 300px; min-width: 0; background: #112123; border: 1px solid #1E3739; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 12px">
 <h2 style="margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em">{{agTitle}}</h2>
 <div style="background: #0D1B1D; border: 1px solid #1E3739; border-radius: 8px; padding: 10px 12px; font-size: 13px; color: #D3DCDA">Horario de Nueva York: apertura <strong style="color: #F2EFE8">9:30</strong> y cierre <strong style="color: #F2EFE8">16:00</strong> ET.</div>
+<template data-k="if" value="{{sinAgenda}}" hint-placeholder-val="{{false}}">
+<div style="font-size: 12px; color: #93A9A9">Sin fuente de calendario conectada todavía — pendiente de definir con el socio (candidato P0, 3-dic-2026)</div>
+</template>
 <template data-k="for" list="{{events}}" as="e" hint-placeholder-count="3">
 <div style="display: grid; grid-template-columns: 52px 1fr; gap: 12px; padding: 8px 0; border-top: 1px solid #1E3739">
 <span style="font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 14px; font-weight: 600">{{e.time}}</span>
@@ -501,13 +613,15 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 </div>
 </div>
 </template>
-<div style="font-size: 11px; color: #93A9A9; border-top: 1px solid #1E3739; padding-top: 8px">Fuente: TradingView · calendario económico EE.UU.</div>
 </div>
 </section>
 
 <section style="background: #112123; border: 1px solid #1E3739; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 12px">
 <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px">
 <h2 style="margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em">Bitácora de lecturas · {{d.sym}}</h2>
+<template data-k="if" value="{{sinDatosHoy}}" hint-placeholder-val="{{true}}">
+<div style="font-size: 12px; color: #93A9A9; background: #0D1B1D; border: 1px solid #1E3739; border-radius: 8px; padding: 10px 12px">Sin datos de hoy conectados a este panel · no se muestra el ejemplo como si fuera actual (candidato P0, 3-dic-2026)</div>
+</template>
 <span style="font-size: 12px; color: #93A9A9">Cada corte queda guardado con su resultado al cierre</span>
 </div>
 <div style="overflow-x: auto">
@@ -541,7 +655,7 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 </section>
 </template>
 
-<footer style="font-size: 12px; color: #93A9A9; line-height: 1.5">Herramienta de lectura de mercado. No es recomendación de inversión. {{d.footer}}</footer>
+<footer style="font-size: 12px; color: #93A9A9; line-height: 1.5">Herramienta de lectura de mercado. No es recomendación de inversión. {{footerTxt}}</footer>
 
 </div>
 </div>
@@ -579,6 +693,153 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
   class DCLogic { constructor(p) { this.props = p || {}; this.state = {}; } setState(s) { Object.assign(this.state, s); paint(); } }
   window.DCLogic = DCLogic;
   let comp;
+
+  // ---- P1 (3-dic, candidato): GEXBOT STATE -- lógica portada de gexbot_state_client.mjs,
+  // ya acreditada offline (14/14, ver claude/candidato_gexbot_state_digitalocean_2026-12-03.md).
+  // No se re-corren esas pruebas aquí; esto solo la conecta al motor de templates real.
+  // Independiente de DATA/AUTO/TAPE/merge()/paint-por-45s de arriba: su propio poll de
+  // 10-15s y su propio temporizador de vigencia, nunca toca Régimen Gamma ni Papel Bot.
+  const GS_ENDPOINT = 'https://gex.katapunta.com/flightdeck/gexbot-state.php';
+  const GS_POLL_MS = 12000;
+  const GS_MAX_AGE_S = 120;
+  const GS_PERFILES = ['gex_zero', 'delta_zero', 'gamma_zero', 'vanna_zero', 'charm_zero'];
+  const GS_CAMPOS_RAIZ = ['source_lane', 'snapshot_id', 'sha256_origen', 'origin_at', 'received_at', 'expires_at', 'published_at', 'procedencia', 'coverage_common_strikes', 'profiles'];
+  const GS_ESTADOS = { LIVE: 'LIVE', ABSTENCION: 'ABSTENCION', DESCONEXION: 'DESCONEXION', HISTORICO: 'HISTORICO' };
+  function gsHex(buf) { return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+  async function gsSha256Hex(buf) { return gsHex(await crypto.subtle.digest('SHA-256', buf)); }
+  function gsParseInstant(iso) { if (typeof iso !== 'string') return null; const t = Date.parse(iso); return Number.isNaN(t) ? null : t; }
+  function gsValidarContrato(payload) {
+    if (!payload || typeof payload !== 'object') return { valido: false, motivo: 'payload_no_es_objeto' };
+    for (const campo of GS_CAMPOS_RAIZ) if (!(campo in payload)) return { valido: false, motivo: `falta_campo_raiz:${campo}` };
+    const profiles = payload.profiles;
+    if (!profiles || typeof profiles !== 'object') return { valido: false, motivo: 'profiles_no_es_objeto' };
+    for (const nombre of GS_PERFILES) {
+      const p = profiles[nombre]; if (p === undefined) continue;
+      for (const campo of ['disponible', 'unit_status', 'coverage', 'origin_at', 'received_at', 'nivel_cruce_signo_state', 'metodologia'])
+        if (!(campo in p)) return { valido: false, motivo: `perfil_${nombre}_falta_campo:${campo}` };
+      if (p.unit_status !== 'unverified') return { valido: false, motivo: `perfil_${nombre}_unit_status_invalido` };
+      if (nombre === 'gex_zero') {
+        if (p.metodologia !== 'cruce_de_signo_gex_acumulado_state_acreditada') return { valido: false, motivo: 'gex_zero_metodologia_invalida' };
+        if (p.no_es_zero_gamma_classic !== true) return { valido: false, motivo: 'gex_zero_falta_no_es_zero_gamma_classic' };
+        if (p.nivel_cruce_signo_state !== null && typeof p.nivel_cruce_signo_state !== 'number') return { valido: false, motivo: 'gex_zero_nivel_cruce_invalido' };
+      } else {
+        if (p.metodologia !== 'no_acreditada_solo_procedencia') return { valido: false, motivo: `${nombre}_metodologia_invalida` };
+        if (p.nivel_cruce_signo_state !== null) return { valido: false, motivo: `${nombre}_debe_ser_null` };
+      }
+    }
+    return { valido: true };
+  }
+  function gsEstaVigente(caducidadEfectivaMs, nowMs) { return nowMs < caducidadEfectivaMs; }
+  function gsValidarFrescuraIngesta(payload, headers, nowMs) {
+    const originAt = gsParseInstant(payload.origin_at), receivedAt = gsParseInstant(payload.received_at), publishedAt = gsParseInstant(payload.published_at);
+    const expiresPayload = gsParseInstant(payload.expires_at), expiresHeader = gsParseInstant(headers['x-expires-at']);
+    if ([originAt, receivedAt, publishedAt, expiresPayload, expiresHeader].some(v => v === null)) return { valido: false, motivo: 'timestamp_invalido_o_faltante' };
+    if (!(originAt <= receivedAt && receivedAt <= publishedAt)) return { valido: false, motivo: 'orden_temporal_incoherente' };
+    if (publishedAt > nowMs) return { valido: false, motivo: 'publicacion_en_el_futuro' };
+    if (nowMs - publishedAt > GS_MAX_AGE_S * 1000) return { valido: false, motivo: 'publicacion_envejecida' };
+    const caducidadEfectiva = Math.min(expiresPayload, expiresHeader);
+    if (nowMs >= caducidadEfectiva) return { valido: false, motivo: 'caducado', caducidadEfectiva };
+    return { valido: true, caducidadEfectiva };
+  }
+  async function gsVerificarIntegridad(bodyArrayBuffer, payload, headers) {
+    const ids = [payload.snapshot_id, payload.sha256_origen, headers['x-snapshot-id'], headers['x-source-sha256']];
+    if (ids.some(v => !v) || new Set(ids).size !== 1) return { valido: false, motivo: 'identidad_de_snapshot_inconsistente' };
+    const hashBytes = await gsSha256Hex(bodyArrayBuffer);
+    if (hashBytes !== headers['x-payload-sha256']) return { valido: false, motivo: 'hash_de_payload_no_coincide' };
+    return { valido: true };
+  }
+  async function gsProcesarRespuesta({ status, headers, bodyArrayBuffer }, nowMs) {
+    if (status === 503) return { estado: GS_ESTADOS.ABSTENCION, motivo: 'http_503' };
+    if (status !== 200) return { estado: GS_ESTADOS.DESCONEXION, motivo: `http_${status}` };
+    let payload;
+    try { payload = JSON.parse(new TextDecoder('utf-8').decode(bodyArrayBuffer)); }
+    catch (e) { return { estado: GS_ESTADOS.ABSTENCION, motivo: 'json_corrupto' }; }
+    const integridad = await gsVerificarIntegridad(bodyArrayBuffer, payload, headers);
+    if (!integridad.valido) return { estado: GS_ESTADOS.ABSTENCION, motivo: integridad.motivo };
+    const contrato = gsValidarContrato(payload);
+    if (!contrato.valido) return { estado: GS_ESTADOS.ABSTENCION, motivo: contrato.motivo };
+    const frescura = gsValidarFrescuraIngesta(payload, headers, nowMs);
+    if (!frescura.valido) return { estado: GS_ESTADOS.ABSTENCION, motivo: frescura.motivo };
+    return { estado: GS_ESTADOS.LIVE, snapshotId: payload.snapshot_id, payload, caducidadEfectiva: frescura.caducidadEfectiva };
+  }
+  function gsCrearEstadoTarjeta() {
+    let colapsada = false;
+    try { colapsada = localStorage.getItem('kp_state_colapsada') === '1'; } catch (e) { }
+    return { estado: GS_ESTADOS.ABSTENCION, ultimoSnapshotId: null, ultimoPayloadBueno: null, caducidadEfectiva: null, colapsada, enVuelo: false, ultimoMotivo: null };
+  }
+  function gsRevalidarPorTiempo(st, nowMs) {
+    if (st.estado === GS_ESTADOS.LIVE && st.caducidadEfectiva !== null && !gsEstaVigente(st.caducidadEfectiva, nowMs)) { st.estado = GS_ESTADOS.HISTORICO; st.ultimoMotivo = 'caducado'; }
+    return st;
+  }
+  async function gsActualizarTarjeta(st, respuestaCruda) {
+    if (st.enVuelo) return st; // "sin solicitudes simultáneas"
+    st.enVuelo = true;
+    try {
+      const r = await gsProcesarRespuesta(respuestaCruda, Date.now());
+      if (r.estado === GS_ESTADOS.LIVE) { st.estado = GS_ESTADOS.LIVE; st.ultimoSnapshotId = r.snapshotId; st.ultimoPayloadBueno = r.payload; st.caducidadEfectiva = r.caducidadEfectiva; }
+      else { st.estado = st.ultimoPayloadBueno ? GS_ESTADOS.HISTORICO : r.estado; } // nunca GitHub ni dato vencido como fallback LIVE
+      st.ultimoMotivo = r.motivo || null;
+    } finally { st.enVuelo = false; }
+    return st;
+  }
+  window.STATE_CARD = gsCrearEstadoTarjeta();
+  async function gsCargar() {
+    try {
+      const resp = await fetch(GS_ENDPOINT, { credentials: 'omit', cache: 'no-store' });
+      const headers = {}; resp.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
+      const bodyArrayBuffer = await resp.arrayBuffer();
+      await gsActualizarTarjeta(window.STATE_CARD, { status: resp.status, headers, bodyArrayBuffer });
+    } catch (e) {
+      window.STATE_CARD.estado = window.STATE_CARD.ultimoPayloadBueno ? GS_ESTADOS.HISTORICO : GS_ESTADOS.DESCONEXION;
+      window.STATE_CARD.ultimoMotivo = 'fetch_fallo';
+    }
+    paint();
+  }
+  window.__gsCargar = gsCargar;
+  setInterval(gsCargar, GS_POLL_MS);
+  setInterval(() => { gsRevalidarPorTiempo(window.STATE_CARD, Date.now()); paint(); }, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { gsRevalidarPorTiempo(window.STATE_CARD, Date.now()); paint(); } });
+  function gsFv(x) { return (typeof x === 'number') ? x.toLocaleString('en-US', { maximumFractionDigits: x > 1000 ? 0 : 2 }) : null; }
+  function gsStateCardParaTemplate() {
+    const st = window.STATE_CARD;
+    const pillBg = { LIVE: '#1C3A2E', HISTORICO: '#3A2E1C', ABSTENCION: '#2A2A2A', DESCONEXION: '#351A18' };
+    const pillFg = { LIVE: '#5FD4A0', HISTORICO: '#E6B655', ABSTENCION: '#93A9A9', DESCONEXION: '#F07F74' };
+    const estadoTxt = { LIVE: 'LIVE', HISTORICO: 'HISTÓRICO', ABSTENCION: 'SIN DATO', DESCONEXION: 'DESCONEXIÓN' }[st.estado] || st.estado;
+    const gz = st.ultimoPayloadBueno && st.ultimoPayloadBueno.profiles && st.ultimoPayloadBueno.profiles.gex_zero;
+    const nivel = gz && gz.disponible ? gsFv(gz.nivel_cruce_signo_state) : null;
+    const otros = GS_PERFILES.filter(p => p !== 'gex_zero').map(p => {
+      const pf = st.ultimoPayloadBueno && st.ultimoPayloadBueno.profiles && st.ultimoPayloadBueno.profiles[p];
+      return pf ? p + (pf.disponible ? ' (disponible, solo procedencia)' : ' (no disponible)') : null;
+    }).filter(Boolean).join(' · ');
+    return {
+      estadoTxt, pillStyle: `font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: ${pillBg[st.estado] || '#2A2A2A'}; color: ${pillFg[st.estado] || '#93A9A9'}`,
+      esLive: st.estado === 'LIVE', esHistorico: st.estado === 'HISTORICO', esAbstencion: st.estado === 'ABSTENCION', esDesconexion: st.estado === 'DESCONEXION',
+      noColapsada: !st.colapsada, toggleTxt: st.colapsada ? 'Expandir' : 'Colapsar',
+      tieneNivel: nivel !== null, nivelTxt: nivel !== null ? ('gex_zero (State, no acreditado como Zero Gamma Classic): ' + nivel) : null,
+      perfilesTxt: (otros ? 'Otros perfiles — ' + otros : 'Sin otros perfiles en este corte'),
+      motivoTxt: st.ultimoMotivo ? (' · motivo: ' + st.ultimoMotivo) : '',
+      vigenciaTxt: st.caducidadEfectiva ? ('Vigente hasta ' + new Date(st.caducidadEfectiva).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' }) + ' CDMX') : '',
+      pollSegTxt: Math.round(GS_POLL_MS / 1000),
+      procedenciaTxt: 'Endpoint reducido DigitalOcean/07 (gex.katapunta.com) · metodología acreditada solo para el perfil gex_zero (cruce de signo de GEX acumulado); los otros 4 perfiles son solo procedencia/cobertura, sin nivel. No sustituye ni modifica Régimen Gamma.',
+      toggleColapsar: () => { st.colapsada = !st.colapsada; try { localStorage.setItem('kp_state_colapsada', st.colapsada ? '1' : '0'); } catch (e) { } paint(); },
+    };
+  }
+  // ---- fin GEXBOT STATE ----
+
+  // 3-dic (candidato P3, contrato de 02): valida las 4 claves de session_calendar antes
+  // de mostrarlas. Reutiliza la misma noción de "sesión de hoy" que ya usa el resto del
+  // tablero (LIVE.date), no una regla propia. Cualquier forma inválida => no acreditado.
+  window.scValido = function (sc, hoy) {
+    if (!sc || typeof sc !== 'object') return false;
+    const claves = Object.keys(sc).sort().join(',');
+    if (claves !== 'close_time,session_date,source,timezone') return false;
+    if (sc.session_date !== hoy) return false;
+    if (!/^\d{2}:\d{2}$/.test(sc.close_time || '')) return false;
+    if (sc.timezone !== 'America/New_York') return false;
+    if (sc.source !== 'https://www.cboe.com/about/hours/us-options/') return false;
+    return true;
+  };
+
   function paintUnavailable(text) {
     const msg = document.createElement('div');
     msg.setAttribute('role','status');
@@ -590,10 +851,11 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
     if (!comp) return;
     if (!window.LIVE_DATA) return paintUnavailable('Lectura aún no disponible. Reintentando automáticamente.');
     try {
-      const scope = comp.renderVals();
-      if (!scope) return paintUnavailable('Lectura incompleta. Sin niveles acreditados. Reintentando automáticamente.');
+      const vals = comp.renderVals();
+      if (!vals) return paintUnavailable('Lectura incompleta. Sin niveles acreditados. Reintentando automáticamente.');
+      const sc = Object.assign({}, vals, { stateCard: gsStateCardParaTemplate() });
       const fragment = document.createDocumentFragment();
-      render(tpl.content, scope, fragment);
+      render(tpl.content, sc, fragment);
       mount.replaceChildren(fragment);
     } catch (error) {
       console.error(error);
@@ -612,7 +874,20 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
     const a = AUTO;
     if (!a || a.date !== todayMX()) return d;
     d.on = true;
+    // P0 (4-dic, auditoría, hallazgo #2): `d.date` nunca se actualizaba a `a.date` aunque la
+    // comparación de arriba ya confirmó que son el mismo día -- quedaba con el valor de DATA
+    // (en el fixture de simulación, un literal fijo de una fecha anterior). scValido compara
+    // sc.session_date contra LIVE.date, así que con esto desalineado el calendario NUNCA
+    // podía acreditarse, sin importar qué tan válido fuera el fixture. Causa raíz real, no
+    // solo del fixture de simulación: cualquier DATA.date desincronizado del día real tenía
+    // el mismo efecto en producción.
+    d.date = a.date;
     d.day = Object.assign({}, d.day || {}, a.day || {});
+    // session_calendar: merge() nunca lo copiaba de AUTO a LIVE_DATA -- el header leía
+    // LIVE.session_calendar pero esa clave jamás llegaba ahí, así que SIEMPRE mostraba
+    // "Cierre no acreditado" sin importar qué publicara el recolector. Null explícito (no
+    // mantener el del ciclo anterior) si este ciclo no trae uno.
+    d.session_calendar = a.session_calendar || null;
     for (const tk of ['SPX', 'SPY', 'QQQ']) {
       const x = a[tk]; if (!x || !x.read) continue;
       const L = d[tk] || (d[tk] = { o: [], h: [], l: [], c: [], v: [], reads: [], rows: [] });
@@ -717,13 +992,13 @@ class Component extends DCLogic {
         subtitle: 'SPX · SIN DATOS DE HOY: ejemplo estático, no usar para operar',
         hasWarn: false, warn: '',
         kpis: [
-          { label: 'MOVIMIENTO ESPERADO · LUN', v1: '7,514 – 7,646', c1: cyan, sep: '', v2: '', c2: cyan, bar: { pos: 50, l: '7,514', mid: 'Cierre 7,580 · 50%', r: '7,646' }, note: 'Straddle ATM 66 pts (±0.87%). En vivo: cuánto del rango ya se consumió.', src: 'Fuente: Cboe · SPXW 11/02 · delay 15 min' },
-          { label: 'RÉGIMEN GAMMA · LUN', v1: '7,593.4', c1: yel, sep: '', v2: '', c2: yel, chip: 'Gamma negativa', tone: 'neg', note: 'Precio 13 pts debajo del zero gamma: los movimientos tienden a amplificarse.', src: 'Fuente: Perfil γ Classic · next (11/02)' },
-          { label: 'MAJOR GAMMA + / − · LUN', v1: '7,650', c1: up, sep: ' / ', v2: '7,500', c2: dn, note: '+70 / −80 pts del cierre · por OI: 7,660 / 7,600', src: 'Fuente: Perfil γ Classic · next (11/02)' },
-          { label: 'MUROS DE OI · PUT ↓ / CALL ↑', v1: '7,500', c1: dn, sep: ' / ', v2: '7,700', c2: up, note: 'Puts debajo: 4,740 a −80 pts · calls arriba: 847 a +120 pts', src: 'Fuente: Cboe · SPXW 11/02 · ±150 pts del spot' }
+          { label: 'MOVIMIENTO ESPERADO · EJEMPLO', v1: '7,514 – 7,646', c1: cyan, sep: '', v2: '', c2: cyan, bar: { pos: 50, l: '7,514', mid: 'Cierre 7,580 · 50%', r: '7,646' }, note: 'Straddle ATM 66 pts (±0.87%). En vivo: cuánto del rango ya se consumió.', src: 'Fuente: Cboe · SPXW ejemplo · delay 15 min' },
+          { label: 'RÉGIMEN GAMMA · EJEMPLO', v1: '7,593.4', c1: yel, sep: '', v2: '', c2: yel, chip: 'Gamma negativa', tone: 'neg', note: 'Precio 13 pts debajo del zero gamma: los movimientos tienden a amplificarse.', src: 'Fuente: Perfil γ Classic · next (ejemplo)' },
+          { label: 'MAJOR GAMMA + / − · EJEMPLO', v1: '7,650', c1: up, sep: ' / ', v2: '7,500', c2: dn, note: '+70 / −80 pts del cierre · por OI: 7,660 / 7,600', src: 'Fuente: Perfil γ Classic · next (ejemplo)' },
+          { label: 'MUROS DE OI · PUT ↓ / CALL ↑', v1: '7,500', c1: dn, sep: ' / ', v2: '7,700', c2: up, note: 'Puts debajo: 4,740 a −80 pts · calls arriba: 847 a +120 pts', src: 'Fuente: Cboe · SPXW ejemplo · ±150 pts del spot' }
         ],
-        mapNote: 'Perfil γ Classic next (11/02): major +, zero γ y major − · Cboe: movimiento esperado · TradingView: precio',
-        stripNote: 'Fuente: Cboe · SPXW 11/02 · escala común a puts y calls',
+        mapNote: 'Perfil γ Classic next (ejemplo): major +, zero γ y major − · Cboe: movimiento esperado · TradingView: precio',
+        stripNote: 'Fuente: Cboe · SPXW ejemplo · escala común a puts y calls',
         raw: [[7720,440,324,4162,284],[7710,334,430,5494,161],[7700,847,2325,11291,2958],[7690,405,463,6741,219],[7680,253,491,4462,179],[7670,263,287,4837,182],[7660,561,287,4990,586],[7650,276,1989,10671,4883],[7640,106,709,3917,1865],[7630,61,410,4222,2427],[7620,81,1077,4216,3893],[7610,18,695,4253,2524],[7600,127,4320,11751,13403],[7590,42,1027,3651,3196],[7580,31,543,3147,4472],[7570,6,1201,2192,4197],[7560,5,373,2051,4301],[7550,39,2222,5388,8673],[7540,6,684,1233,4204],[7530,57,359,1159,6491],[7520,1,583,770,6330],[7510,8,458,158,3533],[7500,40,4740,332,18382],[7490,0,1747,94,4847],[7480,6,325,83,3129],[7470,1,286,22,2358],[7460,3,582,29,1999],[7450,8,2791,17,7049]],
         confluence: [
           { k: '7,650', color: up, count: '2 fuentes', items: ['Perfil γ: major gamma + (volumen)', 'Cboe: 10.7K calls negociadas en 7,650'] },
@@ -736,8 +1011,8 @@ class Component extends DCLogic {
           { tf: '5m', rsi: '62.5', rsiColor: up, macd: '3.9 / −1.3', e20: '7,563.3', e20Color: up, e50: '7,573.3', e50Color: up, adx: '33.3' }
         ],
         log: [
-          { day: 'Vie 30-oct', cut: '15:59 ET · Perfil γ latest', zg: '7,580.9', gm: '7,580 / 7,590', range: '±1σ 7,557 – 7,605', close: '7,580.07', result: 'Cerró a 0.3 pts del major long gamma (State 7,580.4). El mínimo 7,527.6 rompió −1σ a media sesión.' },
-          { day: 'Lun 2-nov', cut: 'Pre-apertura · Perfil γ next + Cboe', zg: '7,593.4', gm: '7,650 / 7,500', range: 'EM 7,514 – 7,646', close: '—', result: 'Pendiente' }
+          { day: 'Sesión previa (ejemplo)', cut: '15:59 ET · Perfil γ latest', zg: '7,580.9', gm: '7,580 / 7,590', range: '±1σ 7,557 – 7,605', close: '7,580.07', result: 'Cerró a 0.3 pts del major long gamma (State 7,580.4). El mínimo 7,527.6 rompió −1σ a media sesión.' },
+          { day: 'Sesión siguiente (ejemplo)', cut: 'Pre-apertura · Perfil γ next + Cboe', zg: '7,593.4', gm: '7,650 / 7,500', range: 'EM 7,514 – 7,646', close: '—', result: 'Pendiente' }
         ],
         footer: 'Fuentes: TradingView (SPX, SPY, VIX en tiempo real; ES1! con 10 min de retraso), Schwab (cadena 0DTE y tape cada minuto), perfil γ (lectura manual).'
       },
@@ -746,13 +1021,13 @@ class Component extends DCLogic {
         subtitle: 'SPY · SIN DATOS DE HOY: ejemplo estático, no usar para operar',
         hasWarn: false, warn: '',
         kpis: [
-          { label: 'MOVIMIENTO ESPERADO · LUN', v1: '748.89 – 762.55', c1: cyan, sep: '', v2: '', c2: cyan, bar: { pos: 50, l: '748.89', mid: 'Cierre 755.72 · 50%', r: '762.55' }, note: 'Straddle ATM $6.83 (±0.90%). En vivo: cuánto del rango ya se consumió.', src: 'Fuente: Cboe · SPY 11/02 · delay 15 min' },
-          { label: 'RÉGIMEN GAMMA · LUN', v1: '755.59', c1: yel, sep: '', v2: '', c2: yel, chip: 'Gamma positiva · al límite', tone: 'edge', note: 'Precio apenas $0.13 arriba del zero gamma: cualquier baja lo pasa a gamma negativa.', src: 'Fuente: Perfil γ Classic · next (11/02)' },
-          { label: 'MAJOR GAMMA + / − · LUN', v1: '760', c1: up, sep: ' / ', v2: '750', c2: dn, note: '+4.28 / −5.72 del cierre · por OI: 767 / 760', src: 'Fuente: Perfil γ Classic · next (11/02)' },
-          { label: 'MUROS DE OI · PUT ↓ / CALL ↑', v1: '750', c1: dn, sep: ' / ', v2: '774', c2: up, note: 'Puts debajo: 6,625 a −5.72 · calls arriba: 4,839 a +18.28', src: 'Fuente: Cboe · SPY 11/02 · ±$30 del spot' }
+          { label: 'MOVIMIENTO ESPERADO · EJEMPLO', v1: '748.89 – 762.55', c1: cyan, sep: '', v2: '', c2: cyan, bar: { pos: 50, l: '748.89', mid: 'Cierre 755.72 · 50%', r: '762.55' }, note: 'Straddle ATM $6.83 (±0.90%). En vivo: cuánto del rango ya se consumió.', src: 'Fuente: Cboe · SPY ejemplo · delay 15 min' },
+          { label: 'RÉGIMEN GAMMA · EJEMPLO', v1: '755.59', c1: yel, sep: '', v2: '', c2: yel, chip: 'Gamma positiva · al límite', tone: 'edge', note: 'Precio apenas $0.13 arriba del zero gamma: cualquier baja lo pasa a gamma negativa.', src: 'Fuente: Perfil γ Classic · next (ejemplo)' },
+          { label: 'MAJOR GAMMA + / − · EJEMPLO', v1: '760', c1: up, sep: ' / ', v2: '750', c2: dn, note: '+4.28 / −5.72 del cierre · por OI: 767 / 760', src: 'Fuente: Perfil γ Classic · next (ejemplo)' },
+          { label: 'MUROS DE OI · PUT ↓ / CALL ↑', v1: '750', c1: dn, sep: ' / ', v2: '774', c2: up, note: 'Puts debajo: 6,625 a −5.72 · calls arriba: 4,839 a +18.28', src: 'Fuente: Cboe · SPY ejemplo · ±$30 del spot' }
         ],
-        mapNote: 'Perfil γ Classic next (11/02): major +, zero γ y major − · Cboe: movimiento esperado · TradingView: precio',
-        stripNote: 'Fuente: Cboe · SPY 11/02 · escala común a puts y calls',
+        mapNote: 'Perfil γ Classic next (ejemplo): major +, zero γ y major − · Cboe: movimiento esperado · TradingView: precio',
+        stripNote: 'Fuente: Cboe · SPY ejemplo · escala común a puts y calls',
         raw: [[770,3857,2288,26096,822],[769,2587,1830,14319,873],[768,1395,1388,17356,547],[767,1985,994,18611,597],[766,817,1093,13999,916],[765,656,6330,51894,7851],[764,291,1448,24496,1054],[763,796,1678,27365,1663],[762,286,772,35143,4181],[761,539,875,39395,10444],[760,467,6923,80366,33460],[759,189,2439,36249,27748],[758,150,1174,50742,29928],[757,68,3983,28606,26857],[756,51,1385,35868,25944],[755,59,3901,39085,64999],[754,20,1328,22132,35300],[753,31,989,22173,45327],[752,84,713,20631,34141],[751,10,639,9949,30849],[750,75,6625,4421,54033],[749,54,370,1518,16773],[748,12,519,777,28211],[747,28,574,500,13079],[746,14,1474,686,16066],[745,28,3337,1014,65643],[744,25,745,178,15861],[743,21,513,115,11221]],
         confluence: [
           { k: '760', color: up, count: '4 lecturas', items: ['Perfil γ: major gamma + (volumen) y major gamma − por OI', 'Cboe: 6,923 puts de OI y 80.4K calls negociadas (el mayor)', 'Cboe: mayor concentración de GEX propio'] },
@@ -765,7 +1040,7 @@ class Component extends DCLogic {
           { tf: '5m', rsi: '62.7', rsiColor: up, macd: '0.16 / −0.40', e20: '753.61', e20Color: up, e50: '754.92', e50Color: up, adx: '32.7' }
         ],
         log: [
-          { day: 'Lun 2-nov', cut: 'Pre-apertura · Perfil γ next + Cboe', zg: '755.59', gm: '760 / 750', range: 'EM 748.89 – 762.55', close: '—', result: 'Pendiente · primer registro de SPY' }
+          { day: 'Sesión siguiente (ejemplo)', cut: 'Pre-apertura · Perfil γ next + Cboe', zg: '755.59', gm: '760 / 750', range: 'EM 748.89 – 762.55', close: '—', result: 'Pendiente · primer registro de SPY' }
         ],
         footer: 'Fuentes: TradingView (SPX, SPY, VIX en tiempo real; ES1! con 10 min de retraso), Schwab (cadena 0DTE y tape cada minuto), perfil γ (lectura manual).'
       },
@@ -775,13 +1050,13 @@ class Component extends DCLogic {
         hasWarn: true,
         warn: 'El vencimiento diario de NDX (NDXP) casi no tiene open interest: el mayor strike suma 89 contratos. Los muros de OI y el GEX propio no son confiables aquí; Perfil γ y el straddle sí sirven como referencia. Además, NDX llega con 15 min de retraso en tu plan de TradingView.',
         kpis: [
-          { label: 'MOVIMIENTO ESPERADO · LUN', v1: '27,973 – 28,796', c1: cyan, sep: '', v2: '', c2: cyan, bar: { pos: 50, l: '27,973', mid: 'Cierre 28,385 · 50%', r: '28,796' }, note: 'Straddle ATM 412 pts (±1.45%). En vivo: cuánto del rango ya se consumió.', src: 'Fuente: Cboe · NDXP 11/02 · delay 15 min' },
-          { label: 'RÉGIMEN GAMMA · LUN', v1: '28,500.5', c1: yel, sep: '', v2: '', c2: yel, chip: 'Gamma negativa', tone: 'neg', note: 'Precio 116 pts debajo del zero gamma: los movimientos tienden a amplificarse.', src: 'Fuente: Perfil γ Classic · next (11/02)' },
-          { label: 'MAJOR GAMMA + / − · LUN', v1: '28,520', c1: up, sep: ' / ', v2: '28,000', c2: dn, note: '+135 / −385 pts del cierre · por OI: 28,930 / 28,375', src: 'Fuente: Perfil γ Classic · next (11/02)' },
-          { label: 'MUROS DE OI · PUT ↓ / CALL ↑', v1: '27,750', c1: dn, sep: ' / ', v2: '29,800', c2: up, note: 'Puts debajo: 89 a −635 · calls arriba: 25 a +1,415. OI muy bajo: referencia débil.', src: 'Fuente: Cboe · NDXP 11/02 · ±1,500 pts del spot' }
+          { label: 'MOVIMIENTO ESPERADO · EJEMPLO', v1: '27,973 – 28,796', c1: cyan, sep: '', v2: '', c2: cyan, bar: { pos: 50, l: '27,973', mid: 'Cierre 28,385 · 50%', r: '28,796' }, note: 'Straddle ATM 412 pts (±1.45%). En vivo: cuánto del rango ya se consumió.', src: 'Fuente: Cboe · NDXP ejemplo · delay 15 min' },
+          { label: 'RÉGIMEN GAMMA · EJEMPLO', v1: '28,500.5', c1: yel, sep: '', v2: '', c2: yel, chip: 'Gamma negativa', tone: 'neg', note: 'Precio 116 pts debajo del zero gamma: los movimientos tienden a amplificarse.', src: 'Fuente: Perfil γ Classic · next (ejemplo)' },
+          { label: 'MAJOR GAMMA + / − · EJEMPLO', v1: '28,520', c1: up, sep: ' / ', v2: '28,000', c2: dn, note: '+135 / −385 pts del cierre · por OI: 28,930 / 28,375', src: 'Fuente: Perfil γ Classic · next (ejemplo)' },
+          { label: 'MUROS DE OI · PUT ↓ / CALL ↑', v1: '27,750', c1: dn, sep: ' / ', v2: '29,800', c2: up, note: 'Puts debajo: 89 a −635 · calls arriba: 25 a +1,415. OI muy bajo: referencia débil.', src: 'Fuente: Cboe · NDXP ejemplo · ±1,500 pts del spot' }
         ],
-        mapNote: 'Perfil γ Classic next (11/02): major +, zero γ y major − · Cboe: movimiento esperado · TradingView: precio con 15 min de retraso',
-        stripNote: 'Fuente: Cboe · NDXP 11/02 · strikes cada 50 · OI muy bajo: úsalo como referencia, no como muro',
+        mapNote: 'Perfil γ Classic next (ejemplo): major +, zero γ y major − · Cboe: movimiento esperado · TradingView: precio con 15 min de retraso',
+        stripNote: 'Fuente: Cboe · NDXP ejemplo · strikes cada 50 · OI muy bajo: úsalo como referencia, no como muro',
         raw: [[29100,4,8,27,5],[29050,1,5,6,7],[29000,2,17,39,3],[28950,0,26,15,4],[28900,1,5,44,3],[28850,0,4,6,5],[28800,1,4,37,0],[28750,0,3,55,1],[28700,1,15,76,12],[28650,0,9,18,24],[28600,2,12,37,28],[28550,0,9,34,13],[28500,1,23,59,49],[28450,0,4,53,36],[28400,0,22,15,75],[28350,0,1,18,24],[28300,0,1,8,27],[28250,0,18,8,96],[28200,0,11,6,78],[28150,0,0,5,53],[28100,0,11,0,38],[28050,0,2,0,15],[28000,2,26,5,187],[27950,0,0,1,171],[27900,0,11,2,72],[27850,0,1,2,78],[27800,1,7,0,68],[27750,0,89,2,72]],
         confluence: [
           { k: '28,500–520', color: up, count: '3 lecturas', items: ['Perfil γ: zero gamma 28,500.5 y major gamma + 28,520', 'Cboe: 28,520 fue el strike de calls más negociado (274)'] },
@@ -794,7 +1069,7 @@ class Component extends DCLogic {
           { tf: '5m', rsi: '64.3', rsiColor: up, macd: '22.3 / −7.9', e20: '28,284.7', e20Color: up, e50: '28,352.9', e50Color: up, adx: '33.0' }
         ],
         log: [
-          { day: 'Lun 2-nov', cut: 'Pre-apertura · Perfil γ next + Cboe', zg: '28,500.5', gm: '28,520 / 28,000', range: 'EM 27,973 – 28,796', close: '—', result: 'Pendiente · primer registro de NDX' }
+          { day: 'Sesión siguiente (ejemplo)', cut: 'Pre-apertura · Perfil γ next + Cboe', zg: '28,500.5', gm: '28,520 / 28,000', range: 'EM 27,973 – 28,796', close: '—', result: 'Pendiente · primer registro de NDX' }
         ],
         footer: 'Fuentes: TradingView (QQQ y VXN en tiempo real; NDX con 15 min y NQ1! con 10 min de retraso), Schwab (cadena 0DTE y tape cada minuto), perfil γ (lectura manual).'
       },
@@ -803,13 +1078,13 @@ class Component extends DCLogic {
         subtitle: 'QQQ · SIN DATOS DE HOY: ejemplo estático, no usar para operar',
         hasWarn: false, warn: '',
         kpis: [
-          { label: 'MOVIMIENTO ESPERADO · LUN', v1: '680.40 – 700.58', c1: cyan, sep: '', v2: '', c2: cyan, bar: { pos: 50, l: '680.40', mid: 'Cierre 690.49 · 50%', r: '700.58' }, note: 'Straddle ATM $10.09 (±1.46%). En vivo: cuánto del rango ya se consumió.', src: 'Fuente: Cboe · QQQ 11/02 · delay 15 min' },
-          { label: 'RÉGIMEN GAMMA · LUN', v1: '688.39', c1: yel, sep: '', v2: '', c2: yel, chip: 'Gamma positiva', tone: 'pos', note: 'Precio $2.10 arriba del zero gamma: los movimientos tienden a amortiguarse.', src: 'Fuente: Perfil γ Classic · next (11/02)' },
-          { label: 'MAJOR GAMMA + / − · LUN', v1: '700', c1: up, sep: ' / ', v2: '680', c2: dn, note: '+9.51 / −10.49 del cierre · por OI: 725 / 695', src: 'Fuente: Perfil γ Classic · next (11/02)' },
-          { label: 'MUROS DE OI · PUT ↓ / CALL ↑', v1: '685', c1: dn, sep: ' / ', v2: '720', c2: up, note: 'Puts debajo: 4,699 a −5.49 · calls arriba: 3,057 a +29.51. El 695 (8,691 puts) quedó arriba del precio.', src: 'Fuente: Cboe · QQQ 11/02 · ±$30 del spot' }
+          { label: 'MOVIMIENTO ESPERADO · EJEMPLO', v1: '680.40 – 700.58', c1: cyan, sep: '', v2: '', c2: cyan, bar: { pos: 50, l: '680.40', mid: 'Cierre 690.49 · 50%', r: '700.58' }, note: 'Straddle ATM $10.09 (±1.46%). En vivo: cuánto del rango ya se consumió.', src: 'Fuente: Cboe · QQQ ejemplo · delay 15 min' },
+          { label: 'RÉGIMEN GAMMA · EJEMPLO', v1: '688.39', c1: yel, sep: '', v2: '', c2: yel, chip: 'Gamma positiva', tone: 'pos', note: 'Precio $2.10 arriba del zero gamma: los movimientos tienden a amortiguarse.', src: 'Fuente: Perfil γ Classic · next (ejemplo)' },
+          { label: 'MAJOR GAMMA + / − · EJEMPLO', v1: '700', c1: up, sep: ' / ', v2: '680', c2: dn, note: '+9.51 / −10.49 del cierre · por OI: 725 / 695', src: 'Fuente: Perfil γ Classic · next (ejemplo)' },
+          { label: 'MUROS DE OI · PUT ↓ / CALL ↑', v1: '685', c1: dn, sep: ' / ', v2: '720', c2: up, note: 'Puts debajo: 4,699 a −5.49 · calls arriba: 3,057 a +29.51. El 695 (8,691 puts) quedó arriba del precio.', src: 'Fuente: Cboe · QQQ ejemplo · ±$30 del spot' }
         ],
-        mapNote: 'Perfil γ Classic next (11/02): major +, zero γ y major − · Cboe: movimiento esperado · TradingView: precio',
-        stripNote: 'Fuente: Cboe · QQQ 11/02 · los strikes sin OI son nuevos del lunes',
+        mapNote: 'Perfil γ Classic next (ejemplo): major +, zero γ y major − · Cboe: movimiento esperado · TradingView: precio',
+        stripNote: 'Fuente: Cboe · QQQ ejemplo · los strikes sin OI son nuevos de la sesión siguiente (ejemplo)',
         raw: [[707,393,741,7813,333],[706,84,591,5798,376],[705,519,1897,26377,1649],[704,118,400,10408,361],[703,24,5367,9692,4657],[702,55,995,10293,1266],[701,13,587,10501,655],[700,139,4933,100880,7536],[699,0,0,12030,834],[698,0,0,18503,4068],[697,0,0,20225,5605],[696,0,0,15508,7727],[695,134,8691,51194,20680],[694,0,0,15843,10791],[693,0,0,15784,9705],[692,0,0,15879,9900],[691,0,0,12650,8453],[690,33,2736,45878,36535],[689,0,0,15136,12599],[688,0,0,17790,15212],[687,0,0,18746,16147],[686,0,0,10650,15106],[685,24,4699,32036,41081],[684,0,0,3490,13261],[683,0,0,1434,9945],[682,0,0,976,10358],[681,0,0,550,11649],[680,24,3472,1334,44778]],
         confluence: [
           { k: '700', color: up, count: '3 lecturas', items: ['Perfil γ: major gamma + (volumen)', 'Cboe: 100.9K calls negociadas (el mayor por mucho)', 'Cboe: 4,933 puts de OI'] },
@@ -822,7 +1097,7 @@ class Component extends DCLogic {
           { tf: '5m', rsi: '63.5', rsiColor: up, macd: '0.37 / −0.38', e20: '687.84', e20Color: up, e50: '689.74', e50Color: up, adx: '32.7' }
         ],
         log: [
-          { day: 'Lun 2-nov', cut: 'Pre-apertura · Perfil γ next + Cboe', zg: '688.39', gm: '700 / 680', range: 'EM 680.40 – 700.58', close: '—', result: 'Pendiente · primer registro de QQQ' }
+          { day: 'Sesión siguiente (ejemplo)', cut: 'Pre-apertura · Perfil γ next + Cboe', zg: '688.39', gm: '700 / 680', range: 'EM 680.40 – 700.58', close: '—', result: 'Pendiente · primer registro de QQQ' }
         ],
         footer: 'Fuentes: TradingView (QQQ y VXN en tiempo real; NDX con 15 min y NQ1! con 10 min de retraso), Schwab (cadena 0DTE y tape cada minuto), perfil γ (lectura manual).'
       }
@@ -965,8 +1240,16 @@ class Component extends DCLogic {
       const n = c.length, lo = cfg.lo, hi = cfg.hi;
       const Y = p => (hi - p) / (hi - lo) * 400;
       const P = p => (hi - p) / (hi - lo) * 100;
-      const W = cfg.live ? 1000 / 78 : 800 / n, bw = Math.max(W * 0.62, 1);
-      const xp = i => cfg.live ? (i + 0.5) / 78 * 100 : (i + 0.5) / n * 80;
+      // P2 (4-dic, segunda auditoría, causa raíz): `W`/`xp` en vivo dividían siempre entre 78
+      // (slots de una sesión RTH completa de 8:30 a 15:00 ET), sin importar cuántas velas
+      // hubiera realmente (`n`). A media sesión (p. ej. n=59 de 78) eso deja un 1-59/78≈24% del
+      // ancho del gráfico permanentemente vacío a la derecha -- el "espacio injustificado"
+      // reportado. El eje ahora se ajusta a los datos que SÍ existen (`n`), igual que el modo
+      // demo, con un margen fijo pequeño (4%) para que la última vela no quede pegada al borde
+      // -- nunca reserva espacio para velas que todavía no existen.
+      const liveMargin = 0.04;
+      const W = cfg.live ? (1000 * (1 - liveMargin)) / Math.max(n, 1) : 800 / n, bw = Math.max(W * 0.62, 1);
+      const xp = i => cfg.live ? (i + 0.5) / Math.max(n, 1) * (100 * (1 - liveMargin)) : (i + 0.5) / n * 80;
       let wu = '', wd = '', bu = '', bd = '', vw = '', pv = 0, vv = 0;
       for (let i = 0; i < n; i++) {
         const x = (i + 0.5) * W;
@@ -1005,7 +1288,12 @@ class Component extends DCLogic {
       const groupedPills = [];
       rawPills.forEach(q => { const last = groupedPills[groupedPills.length - 1]; if (last && Math.abs(q.v - last.v) < ptol) last.t = last.t + ' · ' + q.t; else groupedPills.push(Object.assign({}, q)); });
       let pl = -99;
-      const pills = groupedPills.map(q => Object.assign({}, q, { p: P(q.v) })).sort((a, b) => a.p - b.p).map(q => { const pp = Math.max(q.p, pl + 4.6); pl = pp; return { t: q.t, style: 'position: absolute; left: 4px; top: calc(' + Math.min(pp, 97).toFixed(2) + '% - 9px); font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 3px; white-space: nowrap; background: ' + q.bg + '; color: ' + q.fg + (q.bd ? '; border: 1px solid ' + q.bd : '') + (q.op != null ? '; opacity: ' + q.op : '') }; });
+      // P2 (4-dic, segunda auditoría, causa raíz): estos pills viven en la misma 3a columna
+      // (ver grid-template-columns, ahora 72->112px) que `chart.levels`, cuya etiqueta ya se
+      // elevó con z-index en la auditoría anterior -- pero este array nunca recibió el mismo
+      // tratamiento, así que un pill agrupado ('N,NNN · OI N,NNN', más ancho que la columna)
+      // seguía quedando tapado por el fondo opaco de la 4a columna (perfil OI/volumen).
+      const pills = groupedPills.map(q => Object.assign({}, q, { p: P(q.v) })).sort((a, b) => a.p - b.p).map(q => { const pp = Math.max(q.p, pl + 4.6); pl = pp; return { t: q.t, style: 'position: absolute; left: 4px; top: calc(' + Math.min(pp, 97).toFixed(2) + '% - 9px); font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 3px; white-space: nowrap; background: ' + q.bg + '; color: ' + q.fg + (q.bd ? '; border: 1px solid ' + q.bd : '') + (q.op != null ? '; opacity: ' + q.op : '') + '; z-index: 3' }; });
       const gx = GX[sym] || {};
       const s200 = sma(200);
       const sLast = s200[s200.length - 1];
@@ -1051,7 +1339,7 @@ class Component extends DCLogic {
         dot: 'position: absolute; width: 9px; height: 9px; border-radius: 50%; background: ' + e.col + '; border: 2px solid #0B1617; left: calc(' + xp(e.i).toFixed(2) + '% - 6px); top: calc(' + Math.max(1, Math.min(99, P(e.v))).toFixed(2) + '% - 6px)'
       }));
       const evList = events.slice().reverse().map(e => ({ time: tAt(e.i), col: e.col, text: e.text }));
-      const evSummary = events.length + (cfg.live ? ' cambios hoy' : ' cambios en la sesión del viernes') + ' · filtro: majors ≥ ' + fv(MT[sym] || 10) + ' y zero γ ≥ ' + fv(ZT[sym] || 10) + ', o cruce del precio';
+      const evSummary = events.length + (cfg.live ? ' cambios hoy' : ' cambios en la sesión previa (ejemplo)') + ' · filtro: majors ≥ ' + fv(MT[sym] || 10) + ' y zero γ ≥ ' + fv(ZT[sym] || 10) + ', o cruce del precio';
       const lineFor = s => s === 'none' ? '0 solid ' : s === 'solid' ? '2px solid ' : (s === 'dash' ? '1.5px dashed ' : (s === 'dot' ? '2px dotted ' : (s === 'faint' ? '1px dashed ' : '1px solid ')));
       const sorted = ((simple && LS[sym]) || cfg.levels).map(lv => Object.assign({}, lv, { p: P(lv.v) })).sort((a, b) => a.p - b.p);
       let last = -99;
@@ -1062,7 +1350,11 @@ class Component extends DCLogic {
           t: lv.t,
           lineStyle: 'position: absolute; left: ' + (!simple && lv.c !== LC.am && lv.s !== 'thin' ? '80%' : '0') + '; right: 0; top: ' + lv.p.toFixed(2) + '%; border-top: ' + lineFor(lv.s) + lv.c,
           profLine: 'position: absolute; left: 0; right: 0; top: ' + lv.p.toFixed(2) + '%; opacity: 0.5; border-top: ' + lineFor(lv.s) + lv.c,
-          labelStyle: 'position: absolute; left: 8px; top: calc(' + Math.min(lp, 97).toFixed(2) + '% - 9px); font-size: 13px; font-weight: 600; white-space: nowrap; color: ' + (lv.s === 'thin' ? '#93A9A9' : lv.c)
+          // P2 (4-dic, auditoría, hallazgo #6): el texto puede ser más ancho que su columna
+          // (72px) y se salía por encima del perfil OI (columna contigua) sin estar pintado
+          // encima de él -- se veía "tapado". z-index eleva la etiqueta por encima de
+          // cualquier contenido del perfil con el que se solape, sin tocar el layout de ambos.
+          labelStyle: 'position: absolute; left: 8px; top: calc(' + Math.min(lp, 97).toFixed(2) + '% - 9px); font-size: 13px; font-weight: 600; white-space: nowrap; color: ' + (lv.s === 'thin' ? '#93A9A9' : lv.c) + '; z-index: 3; text-shadow: 0 0 4px #0B1617, 0 0 4px #0B1617'
         };
       });
       const fmtN = x => x.toLocaleString('en-US');
@@ -1074,7 +1366,13 @@ class Component extends DCLogic {
       }));
       const emTop = P(cfg.em[1]), emBot = P(cfg.em[0]);
       const st0 = cfg.start || 450;
-      const xt = [0, 18, 36, 54, 72].map(ix => ({ label: fmtET(st0 + 5 * ix), style: 'position: absolute; top: 2px; left: ' + xp(ix).toFixed(2) + '%; transform: translateX(-50%); white-space: nowrap' }));
+      // P2 (4-dic, segunda auditoría): los ticks de hora de abajo usaban índices fijos de una
+      // sesión completa (0/18/36/54/72 de 78). Con `xp` ya ajustado a `n` (arriba), esos índices
+      // fijos caerían fuera de rango o amontonados a medio día. Se recalculan sobre `n` real.
+      const xtIdx = cfg.live
+        ? Array.from(new Set([0, Math.round((n - 1) * 0.25), Math.round((n - 1) * 0.5), Math.round((n - 1) * 0.75), n - 1])).filter(ix => ix >= 0 && ix < n)
+        : [0, 18, 36, 54, 72];
+      const xt = xtIdx.map(ix => ({ label: fmtET(st0 + 5 * ix), style: 'position: absolute; top: 2px; left: ' + xp(ix).toFixed(2) + '%; transform: translateX(-50%); white-space: nowrap' }));
       if (!cfg.live) xt.push({ label: fmtET(510) + ' lun', style: 'position: absolute; top: 2px; left: 80%; transform: translateX(-50%); white-space: nowrap; color: #D3DCDA' });
       return {
         wickUp: wu || 'M0 0', wickDn: wd || 'M0 0', bodyUp: bu || 'M0 0', bodyDn: bd || 'M0 0',
@@ -1092,11 +1390,11 @@ class Component extends DCLogic {
         pinBand: cfg.pinz ? 'position: absolute; left: 0; right: 0; top: ' + P(cfg.pinz[1]).toFixed(2) + '%; height: ' + (P(cfg.pinz[0]) - P(cfg.pinz[1])).toFixed(2) + '%; background: rgba(232, 210, 122, 0.10); border-top: 1px dashed rgba(232, 210, 122, 0.55); border-bottom: 1px dashed rgba(232, 210, 122, 0.55)' : 'display: none',
         zoneStyle: cfg.live ? 'display: none' : 'position: absolute; top: 0; bottom: 0; left: 80%; right: 0; background: #0D1B1D; border-left: 1px dashed #2A5254',
         zoneLabelStyle: cfg.live ? 'display: none' : 'position: absolute; top: 6px; left: calc(80% + 8px); font-size: 11px; color: #93A9A9; white-space: nowrap',
-        zoneLabel: 'Lun 2-nov · abre ' + fmtET(510) + ' ET',
+        zoneLabel: 'Sesión siguiente (ejemplo) · abre ' + fmtET(510) + ' ET',
         emLabel: cfg.cabina ? 'display: none' : 'position: absolute; left: ' + (cfg.live ? '8px' : 'calc(80% + 8px)') + '; top: calc(' + emTop.toFixed(2) + '% + 4px); font-size: 11px; color: #E6B655; white-space: nowrap',
         levels, ticks, xt,
         off: offList.map(of => ({ t: of.t, style: 'position: absolute; left: 8px; ' + (of.dir === 'up' ? 'top: ' : 'bottom: ') + (6 + 26 * (stackN[of.dir]++)) + 'px; font-size: 11px; font-weight: 500; white-space: nowrap; padding: 2px 6px; border-radius: 4px; background: #112123; border: 1px solid #1E3739; color: ' + of.c })),
-        aria: 'Velas de 5 minutos de ' + sym + ' del viernes con VWAP, movimiento esperado y niveles de gamma y open interest para el lunes'
+        aria: 'Velas de 5 minutos de ' + sym + ' de ejemplo con VWAP, movimiento esperado y niveles de gamma y open interest de ejemplo'
       };
     };
     const d = D[tk];
@@ -1107,8 +1405,8 @@ class Component extends DCLogic {
         lect: [
           { label: 'RÉGIMEN GAMMA', value: 'Gamma negativa', color: '#F07F74', note: '13 pts bajo el zero γ (7,593): los movimientos tienden a amplificarse.' },
           { label: 'TENDENCIA', value: 'Lateral · 1H bajista', color: '#D3DCDA', dots: [{ tf: '5m', col: N }, { tf: '15m', col: N }, { tf: '1H', col: R }], note: 'Precio vs EMA 20 y EMA 20 vs EMA 50 en cada temporalidad.' },
-          { label: 'VOLATILIDAD', value: 'VIX 19.42', color: R, note: '+12.9% el viernes; en 15m ya perdió su EMA 20.' },
-          { label: 'RANGO ESPERADO · LUN', value: '7,514 – 7,646', color: '#E6B655', bar: { pos: 50, l: '−66 pts', r: '+66 pts' }, note: '±0.87% · precio al centro antes de abrir.' }
+          { label: 'VOLATILIDAD', value: 'VIX 19.42', color: R, note: '+12.9% en la sesión previa (ejemplo); en 15m ya perdió su EMA 20.' },
+          { label: 'RANGO ESPERADO · EJEMPLO', value: '7,514 – 7,646', color: '#E6B655', bar: { pos: 50, l: '−66 pts', r: '+66 pts' }, note: '±0.87% · precio al centro antes de abrir.' }
         ],
         est: [
           ['Iron condor', 2, 'Muros claros, pero gamma negativa', 'Cortos fuera de 7,500 / 7,650'],
@@ -1123,8 +1421,8 @@ class Component extends DCLogic {
         lect: [
           { label: 'RÉGIMEN GAMMA', value: 'Gamma en el límite', color: '#D3DCDA', note: 'Precio $0.13 arriba del zero γ (755.59): cualquier baja lo voltea a negativa.' },
           { label: 'TENDENCIA', value: 'Lateral · 1H bajista', color: '#D3DCDA', dots: [{ tf: '5m', col: N }, { tf: '15m', col: N }, { tf: '1H', col: R }], note: 'Precio vs EMA 20 y EMA 20 vs EMA 50 en cada temporalidad.' },
-          { label: 'VOLATILIDAD', value: 'VIX 19.42', color: R, note: '+12.9% el viernes; en 15m ya perdió su EMA 20.' },
-          { label: 'RANGO ESPERADO · LUN', value: '748.89 – 762.55', color: '#E6B655', bar: { pos: 50, l: '−$6.83', r: '+$6.83' }, note: '±0.90% · precio al centro antes de abrir.' }
+          { label: 'VOLATILIDAD', value: 'VIX 19.42', color: R, note: '+12.9% en la sesión previa (ejemplo); en 15m ya perdió su EMA 20.' },
+          { label: 'RANGO ESPERADO · EJEMPLO', value: '748.89 – 762.55', color: '#E6B655', bar: { pos: 50, l: '−$6.83', r: '+$6.83' }, note: '±0.90% · precio al centro antes de abrir.' }
         ],
         est: [
           ['Iron condor', 2, 'Rango 750–760 marcado; gamma al límite', 'Cortos fuera de 750 / 760'],
@@ -1139,8 +1437,8 @@ class Component extends DCLogic {
         lect: [
           { label: 'RÉGIMEN GAMMA', value: 'Gamma positiva', color: '#5FD4A0', note: '$2.10 arriba del zero γ (688.39): los movimientos tienden a amortiguarse.' },
           { label: 'TENDENCIA', value: 'Bajista en 15m y 1H', color: R, dots: [{ tf: '5m', col: N }, { tf: '15m', col: R }, { tf: '1H', col: R }], note: 'Precio vs EMA 20 y EMA 20 vs EMA 50 en cada temporalidad.' },
-          { label: 'VOLATILIDAD', value: 'VXN 28.50', color: R, note: '+13.2% el viernes; en 15m debajo de su EMA 20.' },
-          { label: 'RANGO ESPERADO · LUN', value: '680.40 – 700.58', color: '#E6B655', bar: { pos: 50, l: '−$10.09', r: '+$10.09' }, note: '±1.46% · precio al centro antes de abrir.' }
+          { label: 'VOLATILIDAD', value: 'VXN 28.50', color: R, note: '+13.2% en la sesión previa (ejemplo); en 15m debajo de su EMA 20.' },
+          { label: 'RANGO ESPERADO · EJEMPLO', value: '680.40 – 700.58', color: '#E6B655', bar: { pos: 50, l: '−$10.09', r: '+$10.09' }, note: '±1.46% · precio al centro antes de abrir.' }
         ],
         est: [
           ['Iron condor', 2, 'Gamma positiva; rango 680–700', 'Cortos fuera de 680 / 700'],
@@ -1163,8 +1461,39 @@ class Component extends DCLogic {
       lr.em[0] >= lr.em[1] ||
       ![lr.techo,lr.piso].every(level => Array.isArray(level) && Number.isFinite(level[0])));
     if (blockedReading) { L = null; lr = null; }
+    const nowMin = lr ? toMin(lr.t) : 0;
+    // P0 (4-dic, segunda auditoría, causa raíz): el chip de estado y "Sesión cerrada" comparaban
+    // la hora contra un literal fijo (900 = 16:00 ET en CDMX), ignorando por completo el
+    // calendario. Ahora los tres (chip, "Sesión cerrada" y Estructuras) comparan contra la MISMA
+    // autoridad: el cierre publicado en `LIVE.session_calendar` (validado con `scValido`),
+    // convertido una sola vez a CDMX.
+    // P0 (4-dic, cuarta auditoría): este cálculo se hoistea aquí -- antes solo existía más abajo,
+    // junto al chip de estado, fuera del alcance de la compuerta de Estructuras, que por eso no
+    // podía exigir "calendario acreditado" como una de sus condiciones. Ahora ambos leen la misma
+    // variable (`calAcreditado`/`cerradoHoy`), nunca dos cálculos paralelos que podrían divergir.
+    const _calCloseETmin = (LIVE.session_calendar && window.scValido(LIVE.session_calendar, LIVE.date)) ? toMin(LIVE.session_calendar.close_time) : null;
+    const closeMinCDMX = _calCloseETmin != null ? _calCloseETmin - etOff : null;
+    // P0 (4-dic, tercera auditoría, causa raíz): con calendario ausente/no confiable, esto caía
+    // al literal 900 y SÍ podía afirmar "Cierre" sin ningún calendario que lo respalde. `cerradoHoy`
+    // es de tres valores: true/false (calendario confiable) o `null` (no determinado) -- nunca se
+    // infiere cerrado/abierto sin calendario.
+    const cerradoHoy = closeMinCDMX != null ? nowMin >= closeMinCDMX : null;
+    const calAcreditado = closeMinCDMX != null;
     const ageG = (lr && lr.gt) ? toMin(lr.t) - toMin(lr.gt) : null;   // 21-nov (#6): edad del perfil γ en minutos
-    const gOld = ageG != null && ageG > 50, gAmb = ageG != null && ageG > 30;
+    // P0 (4-dic, tercera auditoría, causa raíz): `ageG` negativo significa que el perfil γ trae
+    // un timestamp POSTERIOR a `lr.t` (la hora efectiva de esta lectura, as_of) -- una
+    // observación del futuro relativo a lo que se está evaluando ahora mismo. Antes solo se
+    // controlaba antigüedad (`gOld`, ageG > 50): un ageG negativo no activaba ningún control,
+    // así que un perfil futuro se usaba igual que uno fresco, sin ninguna advertencia (el
+    // hallazgo exacto de la auditoría: créditos/strikes a las 12:50 ET usando γ de las 13:00 ET).
+    // `gFuture` es un rechazo explícito de datos futuros, no una extensión del control de
+    // antigüedad -- antigüedad y futuro son violaciones distintas de la misma regla (as_of).
+    const gFuture = ageG != null && ageG < 0;
+    const gOld = ageG != null && ageG > 50, gAmb = ageG != null && ageG > 30 && !gFuture;
+    // gInvalido = "no usable para decisiones", por cualquiera de las dos razones de tiempo
+    // (vencido o futuro) -- todo lo que antes solo se apagaba con `gOld` debe apagarse también
+    // con `gFuture`; el texto que explica POR QUÉ sigue distinguiendo cuál de las dos es.
+    const gInvalido = gOld || gFuture;
     let liveCfg = null, liveRows = null;
     if (lr) {
       const fv2 = x => x.toLocaleString('en-US', { maximumFractionDigits: x > 1000 ? 0 : 2 });
@@ -1174,7 +1503,13 @@ class Component extends DCLogic {
       const volS = lr.gex ? Math.sign(lr.gex.vol.gex) : 0;
       const byVol = !!(lr.gex && lr.auto && !lr.gt);
       const noG = tk === 'SPX' && byVol;
-      const gpos = noG ? false : byVol ? volS > 0 : dz > tol, gneg = noG ? false : byVol ? volS < 0 : dz < -tol;
+      // P0 (3-dic, candidato — hallazgo de auditoría GPT): gpos/gneg (régimen gamma) solo se
+      // apagaban con `noG` (sin perfil γ en absoluto); con perfil VENCIDO (gOld) seguían firmes,
+      // así que Estructuras, el IC sugerido y "No vender prima" mostraban conclusiones confiadas
+      // con la etiqueta VENCIDO puesta al lado — abstención visual, no abstención real de las
+      // conclusiones derivadas. `byVol` no tiene `lr.gt`, así que `gOld` ya es `false` ahí: este
+      // cambio no toca el modo por volumen, solo el modo con perfil γ real y vencido.
+      const gpos = (noG || gInvalido) ? false : byVol ? volS > 0 : dz > tol, gneg = (noG || gInvalido) ? false : byVol ? volS < 0 : dz < -tol;
       const mom = lr.mom || [0, 0, 0], momA = lr.momA || 0;
       const momAcc = (lr.momAcc || [])[0];
       const tf = lr.tf || [0, 0, 0];
@@ -1259,14 +1594,37 @@ class Component extends DCLogic {
         // 24-nov (#2, aprobada 20-nov): de 14:30 a 15:00 ET, candidato principal = centro γ vol, referencia = major −
         const pinWin1430 = tm >= 870 && tm < 900;
         let pinWinTxt = null;
-        if (pinWin1430 && cen != null && isFinite(cen)) { const c0 = rnd(cen); if (c0 !== prim) { alt = prim; prim = c0; } pinWinTxt = 'Ventana 14:30–15:00 ET (regla aprobada 20-nov): principal = centro γ vol (' + fv2(Math.round(cen)) + '), referencia major − (' + (cn != null ? fv2(Math.round(cn)) : '—') + ')'; }
+        // P0 (3-dic, candidato canónico): reglaActiva registra SIEMPRE cuál rama determinó `prim`,
+        // incluida la ventana 14:30-15:00 — así la nota ya no puede describir una regla distinta
+        // de la que produjo el valor mostrado (hallazgo: discrepancia tarjeta/nota del 3-dic).
+        let reglaActiva = gX ? 'gX' : gP ? 'gP' : gMid ? 'gMid' : gR ? 'gR' : 'ninguna';
+        // P1 (4-dic, tercera auditoría): se quita la referencia interna de bitácora dentro del
+        // texto que SÍ se pinta en la tarjeta PIN -- el socio ve "regla aprobada 20-nov" sin
+        // ningún contexto de qué es esa fecha; el nombre de la regla basta para describirla.
+        if (pinWin1430 && cen != null && isFinite(cen)) { const c0 = rnd(cen); if (c0 !== prim) { alt = prim; prim = c0; } reglaActiva = 'centro_gamma_vol'; pinWinTxt = 'Ventana 14:30–15:00 ET: principal = centro γ vol (' + fv2(Math.round(cen)) + '), referencia major − (' + (cn != null ? fv2(Math.round(cn)) : '—') + ')'; }
         // 24-nov (#8): VIX también baja la certeza; con VIX > 30 el PIN se muestra como rango ±20 en vez de un punto
         if (vixN > 30) cert = 'BAJA';
         const rngW = { SPX: 20, SPY: 2, QQQ: 2 }[tk] || 20;
         const pinRange = (vixN > 30) ? [prim - rngW, prim + rngW] : null;
         const errLive = Math.round(Math.abs(lr.px - prim) * 10) / 10;   // #8: error del PIN vs precio en vivo
-        PN = { cert: (gOld && cert !== 'BAJA') ? 'BAJA' : cert, prim, alt, z0, z1, mpV, anc, gR, gP, gX, gMid, nvG, cn, cp, pinWinTxt, pinRange, errLive };
+        // P0: valorCanonico es la ÚNICA cifra que deben pintar tarjeta, marcador del mapa y nota.
+        // Ya no se usa lr.pin (Python) para ninguna vista — ese campo queda solo para el estudio histórico.
+        const valorCanonico = pinRange ? Math.round((pinRange[0] + pinRange[1]) / 2) : prim;
+        PN = { cert: (gInvalido && cert !== 'BAJA') ? 'BAJA' : cert, prim, alt, z0, z1, mpV, anc, gR, gP, gX, gMid, nvG, cn, cp, pinWinTxt, pinRange, errLive, reglaActiva, valorCanonico };
       }
+      // P1 (4-dic, quinta auditoría, causa raíz): la tarjeta sabía de gFuture/gOld (anexaba
+      // "NO DISPONIBLE AÚN"/"HISTÓRICO" al label) pero igual pintaba PN.prim como valor
+      // numérico aun en γ futura; el marcador del mapa (LS[tk]) no sabía nada de gFuture/gOld
+      // y pintaba PN.valorCanonico + tooltip con certeza en los tres casos por igual -- dos
+      // objetos parcialmente distintos describiendo el mismo PIN. Un solo objeto canónico de
+      // estado (`pinEstado`/`pinOculto`/`pinOrigenTxt`), construido una sola vez aquí y
+      // consumido sin excepción por la tarjeta, el marcador principal del mapa y el punto de
+      // la lectura de hoy: futuro o sin cadena (PN nulo) => oculto en los tres (sin punto,
+      // etiqueta ni tooltip que revele el número); vencido => los tres lo rotulan histórico
+      // con el timestamp real de origen (lr.gt, no la hora de evaluación lr.t).
+      const pinEstado = !PN ? 'no_disponible' : gFuture ? 'futuro' : gOld ? 'historico' : 'vigente';
+      const pinOculto = pinEstado === 'futuro' || pinEstado === 'no_disponible';
+      const pinOrigenTxt = (PN && lr.gt) ? fmtET(toMin(lr.gt)) + ' ET' : null;
       const certCol = PN ? (PN.cert === 'ALTA' ? '#5BD69A' : PN.cert === 'MEDIA' ? '#E6B655' : '#93A9A9') : '#93A9A9';
       // series del perfil γ por vela de 5 min: historia de Perfil γ (day.gx) o, si no hay, lecturas manuales
       const nC = L.c.length, gxs = (DAY.gx && DAY.gx[tk]) || null;
@@ -1274,7 +1632,7 @@ class Component extends DCLogic {
       if (nC) {
         const src = gxs ? gxs.map(r => ({ i: r[0], z: r[1], c: r[2], p: r[3], n: r[4], cen: null }))
           : L.reads.filter(r => r.gt).map(r => ({ i: Math.max(0, Math.round((toMin(r.t) - 510) / 5) - 1), z: r.zg, c: r.cwv || r.mp, p: r.pwv || r.mn, n: r.nv, cen: (r.pinx && r.pinx.cen != null) ? r.pinx.cen : null }));
-        if (gxs && lr.gt && !gOld) src.push({ i: nC - 1, z: lr.zg, c: lr.cwv || lr.mp, p: lr.pwv || lr.mn, n: lr.nv, cen: (lr.pinx && lr.pinx.cen != null) ? lr.pinx.cen : null });
+        if (gxs && lr.gt && !gInvalido) src.push({ i: nC - 1, z: lr.zg, c: lr.cwv || lr.mp, p: lr.pwv || lr.mn, n: lr.nv, cen: (lr.pinx && lr.pinx.cen != null) ? lr.pinx.cen : null });
         src.sort((a, b) => a.i - b.i);
         let k = -1, cur = null;
         for (let i = 0; i < nC; i++) { while (k + 1 < src.length && src[k + 1].i <= i) { k++; cur = src[k]; } const ok = cur && (gxs || i - cur.i <= 4); gzS.push(ok ? cur.z : null); gcS.push(ok ? cur.c : null); gpS.push(ok ? cur.p : null); gnS.push(ok && cur.n != null ? cur.n : null);
@@ -1314,26 +1672,182 @@ class Component extends DCLogic {
       // 24-nov (#3, #9): banda 2× (sobre el rango de apertura) como "nivel de NO tocar" en γ−
       const band2 = { lo: lr.em[0] - half, hi: lr.em[1] + half };
       const fil = noG ? { c: '#93A9A9', t: 'Sin lectura del perfil γ: no hay filtro de entrada' }
+        // P0 (4-dic, tercera auditoría, causa raíz): la abstención ya cubría perfil ausente
+        // (noG) y vencido (gOld), pero no un perfil con timestamp futuro (gFuture) -- ese caso
+        // caía al resto de las ramas y SÍ producía filtro/recomendación, con γ de un momento que
+        // aún no ha ocurrido relativo a `lr.t`. Rechazo explícito, misma abstención que vencido.
+        : gFuture ? { c: '#93A9A9', t: 'Perfil γ con timestamp posterior a la lectura (' + fmtET(toMin(lr.gt)) + ' ET, aún no vigente) · régimen y PIN sin confirmar, no hay filtro de entrada' }
         : gOld ? { c: '#93A9A9', t: 'Perfil γ vencido: última lectura hace ' + ageG + ' min (' + fmtET(toMin(lr.gt)) + ' ET) · régimen y PIN sin confirmar, no hay filtro de entrada' }
         : tendencia ? { c: R, t: 'Tendencia: precio ' + (lado > 0 ? 'arriba del call wall' : 'abajo del put wall') + ' ' + fuera * 5 + ' min' + (nvTxt ? ', ' + nvTxt : '') + ' · no IC, no vender el lado ' + (lado > 0 ? 'de calls' : 'de puts') }
         : enLim ? { c: '#E6B655', t: 'Régimen indefinido: precio a ' + fv2(Math.round(Math.abs(dz) * 10) / 10) + ' pts del Zero Gamma · esperar' }
         : noPrimaGn ? { c: R, t: 'No vender prima: gamma negativa' + (nvTxt ? ' (' + nvTxt + ')' : '') + ', precio ' + fv2(Math.round(Math.abs(dz))) + ' pts abajo del Zero Gamma' + (vixN ? ' · ' + volName + ' ' + vixN.toFixed(1) : '') + ' · favorece bear call arriba del techo o put debit · nivel de NO tocar (banda 2×) ' + fv2(Math.round(band2.lo)) + ' – ' + fv2(Math.round(band2.hi)) }
         : { c: (gneg || intens === 'fuerte −') ? '#E6B655' : G, t: 'Condiciones para vender prima: ' + (gpos ? 'rango' : 'gamma negativa') + (nvTxt ? ' (' + nvTxt + ')' : '') + ', precio a ' + fv2(Math.round(Math.abs(dz))) + ' pts del Zero Gamma · ' + (intens === 'fuerte +' ? 'IC en rango restante' : intens === 'fuerte −' ? (dz < 0 ? 'solo bear call (lado de calls), en Delta 10' : 'solo bull put (lado de puts), en Delta 10') : 'IC en Delta 15') };
+      // P2 (3-dic, candidato): evolución TOP 10 — responde "¿veníamos de +1.00 bajando o de −1.00
+      // subiendo?" a partir de lr.t10_hist (serie de 5 min publicada por el recolector candidato,
+      // sin GET adicional). Minigráfica reutiliza el mismo componente `spark` que ya existe para
+      // VIX, con barras verdes/rojas según suba o baje el valor ponderado respecto al punto previo.
+      let t10Spark = null, t10DeltaTxt = '', t10CovTxt = '';
+      if (lr.t10) {
+        const t10h = (lr.t10_hist || []).filter(p => p && p.w != null);
+        // P1 (4-dic, segunda auditoría, causa raíz): el "1m" salía de comparar el valor pintado
+        // en ESTE repintado del navegador (window.__t10Prev) contra el valor de un repintado
+        // anterior -- no una observación con antigüedad real conocida. Al cambiar de escenario
+        // (mismo t10 en ambos fixtures) eso producía "+0.00" con apariencia de medición, sin
+        // ninguna observación de 1 minuto detrás. t10_hist solo publica en buckets de 5 min
+        // (contrato `t10_hist_update`): no existe ninguna fuente con resolución de 1 minuto, ni
+        // en este candidato ni en producción. Se elimina la ventana "1m" por completo en vez de
+        // simularla -- las ventanas 5/15/30/60m siguen citando su timestamp real de t10_hist.
+        // P0 (4-dic, tercera auditoría, causa raíz): "excluye toda observación posterior a
+        // as_of, incluyendo las del historial visible" -- antes el sparkline, la cobertura y las
+        // ventanas de cambio usaban `t10h` completo, sin filtrar por `as_of` (`lr.t`). Si el
+        // historial embebido del fixture trae puntos posteriores a la hora efectiva de esta
+        // lectura (p. ej. un escenario de medio día, con `nowET` antes de la primera bucket del
+        // fixture), esos puntos NUNCA deben graficarse, contarse ni citarse como si ya hubieran
+        // ocurrido. `t10hValid` es la única fuente para todo lo que sigue en este bloque.
+        const asOfMin = toMin(lr.t);
+        const t10hValid = t10h.filter(p => toMin(p.t) <= asOfMin);
+        if (t10hValid.length) {
+          const vals = t10hValid.map(p => p.w).concat([lr.t10.w]);
+          const clo2 = Math.min(...vals), chi2 = Math.max(...vals), cspan2 = (chi2 - clo2) || 1;
+          const yy2 = v => ((chi2 - v) / cspan2 * 100).toFixed(1);
+          t10Spark = t10hValid.map((p, idx) => {
+            const prevW = idx > 0 ? t10hValid[idx - 1].w : p.w;
+            const up = p.w >= prevW, col = up ? G : R;
+            const top = yy2(Math.max(prevW, p.w)), bot = yy2(Math.min(prevW, p.w));
+            // P1 (4-dic, auditoría, hallazgo #4): "gráficas históricas consultables" -- cada
+            // barra lleva su timestamp y valor real del fixture como title (tooltip nativo al
+            // pasar el mouse), sin rediseñar el componente.
+            return { wrap: 'position: relative; flex: 1; min-width: 2px; max-width: 10px', wick: 'display: none',
+              body: 'position: absolute; left: 10%; right: 10%; top: ' + top + '%; height: max(1px, calc(' + bot + '% - ' + top + '%)); background: ' + col + '; border-radius: 1px', sma: 'display: none',
+              title: fmtET(toMin(p.t)) + ' ET · ' + (p.w >= 0 ? '+' : '') + p.w.toFixed(2) + '%' };
+          });
+          // P0 (4-dic, tercera auditoría, causa raíz): `atBackP(n)` contaba "n posiciones antes
+          // de la ÚLTIMA del arreglo", asumiendo que la última entrada de `t10_hist` coincide
+          // exactamente con `asOf` menos un bucket -- un supuesto de posición, no de tiempo. A
+          // las 14:20 ET eso citaba 14:10/14:00/13:45 ET para las ventanas 5/15/30m, un bucket
+          // completo antes de lo correcto (14:15/14:05/13:50 ET), el hallazgo exacto reportado.
+          // Ahora cada ventana busca por TIEMPO: la observación más cercana a `asOf − ventana`,
+          // con tolerancia de medio bucket (2.5 min).
+          const atBackByMin = winMin => {
+            const target = asOfMin - winMin;
+            let best = null, bestDiff = Infinity;
+            for (const p of t10hValid) { const diff = Math.abs(toMin(p.t) - target); if (diff < bestDiff) { bestDiff = diff; best = p; } }
+            return (best && bestDiff <= 2.5) ? best : null;
+          };
+          const fmtD = v => v == null ? 's/d' : (lr.t10.w - v >= 0 ? '+' : '') + (lr.t10.w - v).toFixed(2);
+          // P1 (4-dic, auditoría, hallazgo #4): "acredita... mediante timestamps y observaciones
+          // reales del fixture" -- cada ventana cita el timestamp ET real de t10_hist contra el
+          // que se comparó, no solo el número. 's/d' (nunca 0) cuando ese punto no existe en la
+          // serie todavía.
+          const fmtVent = (etq, winMin) => { const p = atBackByMin(winMin); return etq + ' ' + fmtD(p ? p.w : null) + (p ? ' (vs ' + fmtET(toMin(p.t)) + ' ET)' : ''); };
+          t10DeltaTxt = fmtVent('5m', 5) + ' · ' + fmtVent('15m', 15) + ' · ' + fmtVent('30m', 30) + ' · ' + fmtVent('60m', 60);
+          const firstI = t10hValid[0].i, lastI = t10hValid[t10hValid.length - 1].i, esperado = lastI - firstI + 1, got = t10hValid.length, huecos = esperado - got;
+          // P1 (4-dic, cuarta auditoría, causa raíz): "desde la apertura · sin huecos" se
+          // afirmaba siempre que el tramo observado (firstI..lastI) no tuviera huecos ENTRE SÍ,
+          // sin comprobar que `firstI` coincidiera con la apertura real (i = 0) -- con cobertura
+          // parcial (p. ej. el recolector empezó tarde), la serie podía estar completa SOLO
+          // dentro de su propio tramo y aun así decir "desde la apertura", una afirmación que la
+          // cobertura real no sustenta. Ahora "desde la apertura" solo se afirma cuando
+          // `firstI === 0`; si no, se cita el tramo realmente observado (hora de inicio real),
+          // nunca la apertura.
+          const desdeApertura = firstI === 0;
+          const tramoTxt = desdeApertura ? 'desde la apertura' : 'desde ' + fmtET(toMin(t10hValid[0].t)) + ' ET (no desde la apertura)';
+          t10CovTxt = got + ' de ' + esperado + ' lecturas de 5 min ' + tramoTxt + (huecos > 0 ? ' · ⚠ ' + huecos + ' hueco' + (huecos > 1 ? 's' : '') + ' en la serie' : ' · sin huecos en ese tramo') + ' · rango ' + (chi2 >= 0 ? '+' : '') + chi2.toFixed(2) + '% a ' + (clo2 >= 0 ? '+' : '') + clo2.toFixed(2) + '%';
+        } else {
+          t10CovTxt = 'Historial de evolución aún no disponible hoy (serie en construcción, un punto cada 5 min desde la apertura)';
+        }
+      }
       SIMPLE[tk] = {
         fil: fil,
         macro: lr.macro || '',
         lect: [
           noG ? { label: 'RÉGIMEN GAMMA', ic: '◐', pill: 'SIN LECTURA', pillCol: '#E6B655', value: 'Sin lectura', color: '#93A9A9', note: '⚠ Falta la lectura del perfil γ (más de 65 min). Sin ella no hay régimen.' }
-              : { label: 'RÉGIMEN GAMMA', ic: '◐', pill: gOld ? 'VENCIDO' : tendencia ? 'TENDENCIA' : enLim ? 'LÍMITE' : gpos ? (intens === 'fuerte +' ? 'RANGO FUERTE' : 'RANGO') : gneg ? (intens === 'fuerte −' ? 'TENDENCIA FUERTE' : 'AMPLIFICA') : 'LÍMITE', pillCol: gpos ? '#5FD4A0' : gneg ? '#F07F74' : '#93A9A9', value: gpos ? 'Gamma +' : gneg ? 'Gamma −' : 'En el límite', color: gpos ? '#5FD4A0' : gneg ? '#F07F74' : '#D3DCDA', note: '• Zero Gamma ' + fv2(lr.zg) + '\n• Distancia al precio ' + (dz >= 0 ? '+' : '−') + (Math.round(Math.abs(dz) * 10) / 10).toFixed(1) + (intens ? '\n• Intensidad ' + nvTxt + ' (' + intens + ') · rango 15m típico ~' + (intens === 'fuerte +' ? 15 : intens === 'fuerte −' ? 22 : 15) + ' pts (auditoría acumulada al 24-nov, 14 días: γ+ 15.4 · límite 14.8 · γ− 22.4)' : '') + '\n• Canal (majors por volumen, se mueven con el precio) ' + fv2(lr.pwv || lr.mnv || lr.mn) + ' – ' + fv2(lr.cwv || lr.mpv || lr.mp) + '\n• ' + (gpos ? 'Amortigua → rango' : gneg ? 'Amplifica → tendencia' : 'Cualquier movimiento cambia el régimen') + (gneg ? '\n• Nivel de NO tocar (banda 2× sobre la apertura): ' + fv2(Math.round(band2.lo)) + ' – ' + fv2(Math.round(band2.hi)) : '') + '\n• ' + (lr.gt ? 'Lectura ' + fmtET(toMin(lr.gt)) + ' ET' + (gOld ? ' ⚠ vencida (hace ' + ageG + ' min)' : gAmb ? ' (hace ' + ageG + ' min)' : '') : 'Estimado') },
-          { label: 'MOMENTUM', ic: '➚', pill: momA ? (momAcc ? 'ACELERANDO' : 'ALINEADO') : mom.filter(v => v).length + '/3', pillCol: momA > 0 ? G : momA < 0 ? R : '#93A9A9', value: momA > 0 ? 'Alcista 3/3' : momA < 0 ? 'Bajista 3/3' : 'Sin alinear', color: momA > 0 ? G : momA < 0 ? R : '#D3DCDA', dots: ['5m', '15m', '1H'].map((t, i) => ({ tf: t, col: mom[i] > 0 ? G : mom[i] < 0 ? R : N })), note: (momA ? (momAcc ? 'Acelerando (MACD 5m creciendo). ' : 'Sin aceleración en 5m. ') : '') + 'Fuerte = EMA 9 sobre/bajo EMA 21 con ambas inclinadas, precio vs SMA 20 (media de Bollinger), RSI 14 vs 50, histograma MACD y precio vs VWAP, en 5m, 15m y 1H a la vez. Sirve para compras direccionales.' + (gpos && !momA ? ' Gamma positiva por volumen: día de rango.' : '') + (lr.fz ? ' ' + lr.fz : '') + '\n• 24-nov (#12, aprobada 20-nov): acierto medido 60% a 30 min (auditoría 16–20-nov, n=35) · ventaja chica, no es señal de entrada por sí sola (acumulado más reciente ~50%, aún sin información suficiente)' },
+              // P2 (4-dic, segunda auditoría, hallazgo P2.4): el mismo patrón ya usado en
+              // Momentum/TOP10 (nota corta con cifras, `detail` desplegable con la explicación
+              // fija) -- aquí separa Zero Gamma/Distancia/Intensidad/Canal/NO-tocar/lectura
+              // (cifras, quedan visibles) de la explicación de qué significa cada uno (se mueve
+              // a `detail`). Ninguna cifra se quita ni se inventa; mismo contenido, reordenado.
+              : { label: 'RÉGIMEN GAMMA', ic: '◐', pill: gFuture ? 'FUTURO' : gOld ? 'VENCIDO' : tendencia ? 'TENDENCIA' : enLim ? 'LÍMITE' : gpos ? (intens === 'fuerte +' ? 'RANGO FUERTE' : 'RANGO') : gneg ? (intens === 'fuerte −' ? 'TENDENCIA FUERTE' : 'AMPLIFICA') : 'LÍMITE', pillCol: gpos ? '#5FD4A0' : gneg ? '#F07F74' : '#93A9A9', value: gpos ? 'Gamma +' : gneg ? 'Gamma −' : 'En el límite', color: gpos ? '#5FD4A0' : gneg ? '#F07F74' : '#D3DCDA',
+            note: '• Zero Gamma ' + fv2(lr.zg) + ' · Distancia ' + (dz >= 0 ? '+' : '−') + (Math.round(Math.abs(dz) * 10) / 10).toFixed(1) + (intens ? ' · Intensidad ' + nvTxt : '')
+              + '\n• Canal ' + fv2(lr.pwv || lr.mnv || lr.mn) + ' – ' + fv2(lr.cwv || lr.mpv || lr.mp) + (gneg ? ' · NO tocar ' + fv2(Math.round(band2.lo)) + '–' + fv2(Math.round(band2.hi)) : '')
+              + '\n• ' + (lr.gt ? 'Lectura ' + fmtET(toMin(lr.gt)) + ' ET' + (gFuture ? ' ⚠ aún no vigente (posterior a la lectura actual)' : gOld ? ' ⚠ vencida (hace ' + ageG + ' min)' : gAmb ? ' (hace ' + ageG + ' min)' : '') : 'Estimado'),
+            hasDetail: true,
+            detail: (intens ? '(' + intens + ') · rango 15m típico ~' + (intens === 'fuerte +' ? 15 : intens === 'fuerte −' ? 22 : 15) + ' pts (auditoría acumulada al 24-nov, 14 días: γ+ 15.4 · límite 14.8 · γ− 22.4)\n' : '')
+              + '• Canal = majors por volumen, se mueven con el precio.'
+              + '\n• ' + (gpos ? 'Amortigua → rango' : gneg ? 'Amplifica → tendencia' : 'Cualquier movimiento cambia el régimen')
+              + (gneg ? '\n• Nivel de NO tocar = banda 2× sobre la apertura' : '') },
+          // P2 (4-dic, auditoría, hallazgo #7): la nota de Momentum mezclaba el hallazgo del
+          // día (acelerando/sin aceleración, gamma, fz) con un párrafo fijo de metodología y
+          // una cita de auditoría histórica -- siempre visible, aunque solo lo primero cambia
+          // cada lectura. Se separa: `note` solo lo que varía hoy; `detail` (desplegable) la
+          // metodología fija y el resultado histórico, igual contenido, sin recortar nada.
+          { label: 'MOMENTUM', ic: '➚', pill: momA ? (momAcc ? 'ACELERANDO' : 'ALINEADO') : mom.filter(v => v).length + '/3', pillCol: momA > 0 ? G : momA < 0 ? R : '#93A9A9', value: momA > 0 ? 'Alcista 3/3' : momA < 0 ? 'Bajista 3/3' : 'Sin alinear', color: momA > 0 ? G : momA < 0 ? R : '#D3DCDA', dots: ['5m', '15m', '1H'].map((t, i) => ({ tf: t, col: mom[i] > 0 ? G : mom[i] < 0 ? R : N })),
+            note: ((momA ? (momAcc ? 'Acelerando (MACD 5m creciendo).' : 'Sin aceleración en 5m.') : 'Sin alinear.') + (gpos && !momA ? ' Gamma positiva por volumen: día de rango.' : '') + (lr.fz ? ' ' + lr.fz : '')).trim(),
+            hasDetail: true,
+            // P1 (4-dic, tercera auditoría): se quita la referencia interna de bitácora ("24-nov
+            // #12, aprobada 20-nov") del texto visible -- queda el dato sustantivo (el acierto
+            // medido y su periodo de auditoría), sin el identificador de ticket interno.
+            detail: 'Fuerte = EMA 9 sobre/bajo EMA 21 con ambas inclinadas, precio vs SMA 20 (media de Bollinger), RSI 14 vs 50, histograma MACD y precio vs VWAP, en 5m, 15m y 1H a la vez. Sirve para compras direccionales.\n• Acierto medido 60% a 30 min (auditoría 16–20-nov, n=35) · ventaja chica, no es señal de entrada por sí sola (acumulado más reciente ~50%, aún sin información suficiente)' },
           { label: volName, ic: '∿', pill: lr.vix.nh ? 'MÁX. DEL DÍA' : '', pillCol: R, value: vixN.toFixed(2) + ' ' + (vt > 0 ? '▲' : vt < 0 ? '▼' : '►') + (vixChg != null ? ' (' + (vixChg >= 0 ? '+' : '') + vixChg.toFixed(1) + '% hoy)' : ''), color: vcol, spark: spark, note: (lr.vix.nh ? '⚠ Nuevo máximo del día · ' : '') + 'Velas de 15m · amarillo = SMA 20\n• Regla activa: ' + vixRule },
           { label: 'RANGO RESTANTE', ic: '↔', sub: '±' + fv2(Math.round((rr[1] - rr[0]) / 2)), value: fv2(rr[0]) + ' – ' + fv2(rr[1]), color: '#E6B655', rng: 1, rng_open: rng.open, rng_rem: rng.rem, rng_dA: rng.dA, rng_dB: rng.dB, rng_px: rng.px, rngL: fv2(rlo), rngR: fv2(rhi), note: (d15 ? 'Delta 15: ' + fv2(d15[0]) + ' / ' + fv2(d15[1]) + '\n' : '') + 'Apertura (fijo): ' + fv2(lr.em[0]) + ' – ' + fv2(lr.em[1]) + (lr.px > lr.em[1] ? '\n⚠ Apertura rota arriba · +' + fv2(Math.round(lr.px - lr.em[1])) : lr.px < lr.em[0] ? '\n⚠ Apertura rota abajo · −' + fv2(Math.round(lr.em[0] - lr.px)) : '') + (gneg ? '\n• Banda 2× (NO tocar): ' + fv2(Math.round(band2.lo)) + ' – ' + fv2(Math.round(band2.hi)) : '') },
-          PN ? { label: pinOn ? 'PIN DE CIERRE' : 'PIN · IMÁN', ic: '◎', pill: 'CERTEZA ' + PN.cert, pillCol: certCol, value: PN.pinRange ? (fv2(PN.pinRange[0]) + ' – ' + fv2(PN.pinRange[1])) : fv2(PN.prim), sub: (PN.pinRange ? 'VIX > 30: se muestra como rango ±' + Math.round((PN.pinRange[1] - PN.pinRange[0]) / 2) : PN.alt ? 'alterno ' + fv2(PN.alt) : ''), color: '#E6B655', note: ((PN.gR || PN.gP) && PN.cp ? '• Canal por volumen ' + fv2(Math.round(PN.cn)) + ' – ' + fv2(Math.round(PN.cp)) + ' (3–4 nov: precio dentro 96–98% del día)' : '• Zona ' + fv2(Math.round(PN.z0)) + ' – ' + fv2(Math.round(PN.z1)) + (lr.iman ? ' · imán ' + fv2(lr.iman) : '') + ' · max pain ' + fv2(PN.mpV)) + '\n• Ancla: ' + fv2(PN.anc[0]) + ' tiene el mayor OI de la zona (' + fv2(PN.anc[1] + PN.anc[2]) + ')' + '\n• ' + (PN.gX ? 'Gamma + extrema (' + fv2(Math.round(PN.nvG)) + ') desde las ' + fmtET(870) + ' ET: PIN = major + (' + fv2(Math.round(PN.cp * 10) / 10) + ')' : PN.gP ? 'Gamma + fuerte (' + fv2(Math.round(PN.nvG)) + '): imán = major + por volumen (' + fv2(Math.round(PN.cp * 10) / 10) + ') hasta las ' + fmtET(870) + ' ET; desde ahí PIN = major − (' + fv2(Math.round(PN.cn)) + ')' : PN.gMid ? 'Gamma + débil (' + fv2(Math.round(PN.nvG)) + '): regla major − con certeza baja; alterno = major + (' + fv2(Math.round(PN.cp)) + ')' : PN.gR ? 'Regla: PIN = major − por volumen (' + fv2(Math.round(PN.cn * 10) / 10) + '); se mueve con el precio' : gneg ? 'Gamma negativa: PIN poco confiable' + (lr.mnv ? ' · nodo − ' + fv2(lr.mnv) : '') : 'Se rompe si 15m cierra abajo del Zero Gamma (' + fv2(lr.zg) + ')' + ((lr.pwv || lr.mnv) ? ' → ' + fv2(lr.pwv || lr.mnv) : '')) + (PN.pinWinTxt ? '\n• ' + PN.pinWinTxt : '') + '\n• Error vs. precio en vivo: ' + fv2(PN.errLive) + ' pts' + (vixN > 30 ? ' · VIX > 30: certeza forzada a BAJA' : '') + (lr.pinmov ? '\n⚠ ' + lr.pinmov : '') }
-             : { label: 'PIN · IMÁN', ic: '◎', value: lr.iman ? 'Imán ' + fv2(lr.iman) : '—', color: '#E6B655', note: 'Sin cadena para estimar el PIN' },
-          lr.t10 ? { label: 'TOP 10 DEL S&P', ic: '◉', pill: gneg ? 'NO CONFIABLE' : lr.t10.sem > 0 ? 'VERDE' : lr.t10.sem < 0 ? 'ROJO' : 'ÁMBAR', pillCol: gneg ? '#93A9A9' : lr.t10.sem > 0 ? G : lr.t10.sem < 0 ? R : '#E6B655', value: (lr.t10.sem > 0 ? '● ' : lr.t10.sem < 0 ? '● ' : '● ') + (lr.t10.w >= 0 ? '+' : '−') + Math.abs(lr.t10.w).toFixed(2) + '%', color: gneg ? '#93A9A9' : lr.t10.sem > 0 ? G : lr.t10.sem < 0 ? R : '#E6B655', dots: lr.t10.s.map(x => ({ tf: x[0], col: x[1] > 0 ? G : x[1] < 0 ? R : N })), note: lr.t10.up + ' de ' + lr.t10.n + ' suben desde la apertura · promedio ponderado por peso en el índice (~40% del S&P)' + (gneg ? '\n• 24-nov (#4, aprobada 20-nov): semáforo apagado en γ− · no confiable como entrada' : '')
-            // 24-nov (#11, aprobada 20-nov): % por acción y brecha Top 10 vs SPX
-            + '\n• Por acción: ' + lr.t10.s.map(x => x[0] + ' ' + (x[1] >= 0 ? '+' : '') + x[1].toFixed(2) + '%').join(' · ')
-            + (() => { const spxChg = parseFloat(String(lr.chg).replace('−', '-').replace('%', '')); if (!isFinite(spxChg)) return ''; const gap = lr.t10.w - spxChg; return '\n• Brecha Top 10 vs SPX (' + (spxChg >= 0 ? '+' : '') + spxChg.toFixed(2) + '%): ' + (gap >= 0 ? '+' : '') + gap.toFixed(2) + ' pts %'; })() } : null
+          // P2 (4-dic, segunda auditoría, hallazgo P2.4): mismo patrón que Régimen Gamma arriba.
+          // `note` conserva las cifras y alertas (zona/canal, ancla, error vs. precio, VIX>30,
+          // pinmov, vencido); `detail` (desplegable) conserva íntegra la explicación de la regla
+          // activa (gX/gP/gMid/gR/centro_gamma_vol) -- mismo texto de la P0 de la ronda anterior,
+          // solo movido de lugar, nada recortado.
+          // P1 (4-dic, quinta auditoría): PIN futuro o sin cadena (`pinOculto`) => una sola
+          // rama de abstención, sin valor numérico, sin candidato de ningún tipo (antes, el
+          // caso "sin cadena" sí mostraba `lr.iman` como candidato). Vigente/histórico => la
+          // rama ya acreditada, con el label rotulando histórico y el origen real (`pinOrigenTxt`).
+          pinOculto
+            ? { label: 'PIN · ' + (pinEstado === 'futuro' ? 'NO DISPONIBLE AÚN' : 'NO DISPONIBLE'), ic: '◎', value: '— oculto —', color: '#93A9A9',
+                note: pinEstado === 'futuro'
+                  ? ('Perfil γ con timestamp posterior a la lectura actual (' + fmtET(toMin(lr.gt)) + ' ET): valor oculto hasta que ese perfil sea vigente')
+                  : 'Sin cadena ni perfil γ vigente con qué estimar el PIN: valor oculto, sin candidato que mostrar' }
+            : { label: (pinOn ? 'PIN DE CIERRE' : 'PIN · IMÁN') + (pinEstado === 'historico' ? ' · HISTÓRICO' : ''), ic: '◎', pill: 'CERTEZA ' + PN.cert, pillCol: certCol, value: PN.pinRange ? (fv2(PN.pinRange[0]) + ' – ' + fv2(PN.pinRange[1])) : fv2(PN.prim), sub: (PN.pinRange ? 'VIX > 30: se muestra como rango ±' + Math.round((PN.pinRange[1] - PN.pinRange[0]) / 2) : PN.alt ? 'alterno ' + fv2(PN.alt) : ''), color: '#E6B655',
+            note: ((PN.gR || PN.gP) && PN.cp ? '• Canal por volumen ' + fv2(Math.round(PN.cn)) + ' – ' + fv2(Math.round(PN.cp)) : '• Zona ' + fv2(Math.round(PN.z0)) + ' – ' + fv2(Math.round(PN.z1)) + (lr.iman ? ' · imán ' + fv2(lr.iman) : '') + ' · max pain ' + fv2(PN.mpV))
+              + '\n• Ancla ' + fv2(PN.anc[0]) + ' (mayor OI, ' + fv2(PN.anc[1] + PN.anc[2]) + ') · error vs. precio en vivo ' + fv2(PN.errLive) + ' pts' + (vixN > 30 ? ' · VIX > 30: certeza BAJA' : '')
+              + (lr.pinmov ? '\n⚠ ' + lr.pinmov : '')
+              + (pinEstado === 'historico' ? '\n⚠ Perfil γ vencido hace ' + ageG + ' min (origen ' + pinOrigenTxt + '): nivel de referencia histórica, no recomendación vigente' : ''),
+            hasDetail: true,
+            detail: ((PN.gR || PN.gP) && PN.cp ? '(3–4 nov: precio dentro 96–98% del día)\n' : '') + '• Ancla: tiene el mayor OI de la zona.\n• ' + (
+                // P0 (3-dic, candidato canónico): la regla descrita aquí es SIEMPRE PN.reglaActiva —
+                // la misma que determinó PN.prim/valorCanonico. Antes, esta rama se reconstruía por
+                // separado de gX/gP/gMid/gR y la ventana 14:30-15:00 solo se anexaba al final, lo que
+                // podía describir una regla distinta de la que realmente produjo el valor mostrado.
+                PN.reglaActiva === 'centro_gamma_vol' ? PN.pinWinTxt
+                : PN.reglaActiva === 'gX' ? 'Gamma + extrema (' + fv2(Math.round(PN.nvG)) + ') desde las ' + fmtET(870) + ' ET: PIN = major + (' + fv2(Math.round(PN.cp * 10) / 10) + ')'
+                : PN.reglaActiva === 'gP' ? 'Gamma + fuerte (' + fv2(Math.round(PN.nvG)) + '): imán = major + por volumen (' + fv2(Math.round(PN.cp * 10) / 10) + ') hasta las ' + fmtET(870) + ' ET; desde ahí PIN = major − (' + fv2(Math.round(PN.cn)) + ')'
+                : PN.reglaActiva === 'gMid' ? 'Gamma + débil (' + fv2(Math.round(PN.nvG)) + '): regla major − con certeza baja; alterno = major + (' + fv2(Math.round(PN.cp)) + ')'
+                : PN.reglaActiva === 'gR' ? 'Regla: PIN = major − por volumen (' + fv2(Math.round(PN.cn * 10) / 10) + '); se mueve con el precio'
+                : gneg ? 'Gamma negativa: PIN poco confiable' + (lr.mnv ? ' · nodo − ' + fv2(lr.mnv) : '')
+                : 'Se rompe si 15m cierra abajo del Zero Gamma (' + fv2(lr.zg) + ')' + ((lr.pwv || lr.mnv) ? ' → ' + fv2(lr.pwv || lr.mnv) : '')
+              ) },
+          // P2 (4-dic, auditoría, hallazgo #7): la nota de TOP10 acumulaba 5 líneas siempre
+          // visibles (conteo, metodología de pesos, desglose por acción completo, brecha,
+          // cambios, cobertura). Se separa en `note` (lo esencial de un vistazo: conteo, brecha,
+          // cambios) y `detail` desplegable (desglose por acción y metodología/cobertura) --
+          // mismo contenido, sin recortar ninguna cifra del hallazgo #4/#5.
+          lr.t10 ? { label: 'TOP 10 DEL S&P', ic: '◉', pill: gneg ? 'NO CONFIABLE' : lr.t10.sem > 0 ? 'VERDE' : lr.t10.sem < 0 ? 'ROJO' : 'ÁMBAR', pillCol: gneg ? '#93A9A9' : lr.t10.sem > 0 ? G : lr.t10.sem < 0 ? R : '#E6B655', value: (lr.t10.sem > 0 ? '● ' : lr.t10.sem < 0 ? '● ' : '● ') + (lr.t10.w >= 0 ? '+' : '−') + Math.abs(lr.t10.w).toFixed(2) + '%', color: gneg ? '#93A9A9' : lr.t10.sem > 0 ? G : lr.t10.sem < 0 ? R : '#E6B655', spark: t10Spark, dots: lr.t10.s.map(x => ({ tf: x[0], col: x[1] > 0 ? G : x[1] < 0 ? R : N })),
+            note: lr.t10.up + ' de ' + lr.t10.n + ' suben desde la apertura' + (gneg ? ' · NO CONFIABLE en γ−' : '')
+              + (() => { const spxChg = parseFloat(String(lr.chg).replace('−', '-').replace('%', '')); if (!isFinite(spxChg)) return ''; const gap = lr.t10.w - spxChg; return '\n• Brecha ponderada vs SPX: ' + (gap >= 0 ? '+' : '') + gap.toFixed(2) + ' pts %'; })()
+              + '\n• Cambios: ' + (t10DeltaTxt || 's/d'),
+            hasDetail: true,
+            detail: 'Promedio ponderado por peso en el índice (pesos ~oct-2026 · ver método de refresco trimestral abajo).' + (gneg ? '\n• Semáforo apagado en γ− · no confiable como entrada' : '')
+              // 24-nov (#11, aprobada 20-nov): % por acción y brecha Top 10 vs SPX
+              // P1 (4-dic, auditoría, hallazgo #5): 3 cifras por acción: rendimiento individual,
+              // contribución ponderada (peso × rendimiento, "no disponible" si falta el peso,
+              // nunca cero) y diferencia vs SPX.
+              + (() => { const spxChg = parseFloat(String(lr.chg).replace('−', '-').replace('%', '')); const spxOk = isFinite(spxChg);
+                return '\n• Por acción (individual · contribución ponderada · vs SPX): ' + lr.t10.s.map(x => {
+                  const [sym, pct, w] = x;
+                  const contrib = (w != null) ? (w * pct / 100) : null;
+                  const vsSpx = spxOk ? (pct - spxChg) : null;
+                  return sym + ' ' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%'
+                    + ' · ' + (contrib != null ? (contrib >= 0 ? '+' : '') + contrib.toFixed(3) + 'pp (peso ' + w.toFixed(2) + '%)' : 'contribución no disponible')
+                    + ' · ' + (vsSpx != null ? (vsSpx >= 0 ? '+' : '') + vsSpx.toFixed(2) + 'pp vs SPX' : 'vs SPX no disponible');
+                }).join(' / '); })()
+              + '\n• ' + t10CovTxt } : null
         ].filter(Boolean),
         est: (() => {
           const estRaw = [
@@ -1346,9 +1860,85 @@ class Component extends DCLogic {
           // 24-nov (#25, aprobada 20-nov): encaje calibrado con la auditoría acumulada (revisiones/2026-11-24.md, tablas 6 y 8, 14 días)
           const AUD = { icD15: '83% · +$43 (acumulado, no por régimen, n127)', bearCall: gpos ? '97% · +$103' : enLim ? '83% · +$82' : '100% · +$117', bullPut: gpos ? '91% · +$19' : enLim ? '83% · −$68' : '75% · −$137', callDebit: '16% · −$676 (acumulado, no por régimen, n117)', putDebit: '61% · +$556 (acumulado, no por régimen, n117)' };
           const estAud = { 'Iron condor': AUD.icD15, 'Bear call vendido': AUD.bearCall, 'Bull put vendido': AUD.bullPut, 'Bull call comprado': AUD.callDebit, 'Bear put comprado': AUD.putDebit };
-          let out = estRaw.map(r => [r[0], r[1], r[2] + ' · Encaje: ' + estAud[r[0]], r[3]]);
-          if (noPrimaGn) out = out.filter(r => r[0] !== 'Iron condor' && r[0] !== 'Bull put vendido');   // #1
-          if (toMin(lr.t) >= 960) out = [['Estructuras cerradas', 0, 'Después de las 15:00 CDMX (16:00 ET) no se abren créditos nuevos (regla aprobada 20-nov, #29)', 'Solo gestión de lo ya abierto · ver Bitácora']];
+          // P1 (3-dic, candidato): se quita el gate roto `toMin(lr.t) >= 960` -- comparaba la
+          // hora de la ULTIMA LECTURA (se congela si el recolector se atrasa o cae) contra un
+          // literal que ni siquiera coincidía con su propio texto (960 = 16:00 CDMX, no 15:00
+          // CDMX/16:00 ET como decía el mensaje). Ahora se lee `lr.estructuras.estado`, publicado
+          // por el recolector con el reloj real (no lr.t) y candado de una sola vía -- ver
+          // estructuras_cierre.py / estructuras_estado_cycle().
+          const estEstado = lr.estructuras && lr.estructuras.estado;
+          // P0 (4-dic, cuarta auditoría, causa raíz): "Gamma ausente" (lr.gt ausente del todo —
+          // no vencida, no futura, simplemente nunca llegó) no tenía rama propia en el
+          // if/else-if encadenado anterior: `gFuture`/`gOld` son ambas `false` cuando `ageG` es
+          // `null` (no hay `lr.gt` con qué calcular una edad), así que ese caso caía al `else`
+          // final y SÍ publicaba las cinco estructuras con strikes/créditos -- exactamente el
+          // hallazgo de esta ronda. La corrección no es otro parche aislado para ese caso
+          // puntual: es una autorización única (`estAutorizado`) que exige las 4 condiciones a
+          // la vez -- calendario acreditado, sesión abierta, gamma presente+válida+vigente+no
+          // futura, y estado de Estructuras disponible -- construida con las MISMAS señales que
+          // ya existían (`calAcreditado`, hoisted arriba junto con `cerradoHoy` para que ambos
+          // lean la misma autoridad; `estEstado`; `gInvalido`; y la nueva `gPresente`). Ninguna
+          // rama de abajo decide la autorización por su cuenta: solo eligen qué MENSAJE de
+          // abstención mostrar, en el mismo orden en que `estAutorizado` las exige; la rama
+          // operativa (strikes/créditos/débitos) es la única alcanzable cuando las 4 se
+          // cumplieron, y es inalcanzable por cualquier otro camino.
+          const gPresente = !!lr.gt;
+          const estAutorizado = !!estEstado && estEstado === 'abiertas' && calAcreditado && gPresente && !gInvalido;
+          // P1 (4-dic, cuarta auditoría): la columna REFERENCIA de cada fila de abstención decía
+          // "Ver Bitácora" -- pero la sección "Bitácora de lecturas" y la vista "Completa" que la
+          // contiene solo se renderizan cuando `isFull` es verdadero, y `isFull = !isSimple`, con
+          // `isSimple` forzado a `view === 'simple'` siempre que `LIVE.on` (ver `showToggle:
+          // !LIVE.on`, el propio botón "Completa" ya se oculta en ese caso). Este bloque de
+          // Estructuras SOLO se ejecuta dentro de `if (lr)`, que a su vez requiere `LIVE.on` --
+          // así que "Ver Bitácora" apuntaba a una sección que, en cualquier caso en que este
+          // texto pudiera mostrarse, nunca es accesible. Reemplazado por una referencia neutra
+          // que no promete una navegación inexistente.
+          let out;
+          if (!estEstado) {
+            // Candidato corriendo contra una publicación vieja (sin el campo todavía): abstención,
+            // nunca se interpreta la ausencia del campo como "abiertas".
+            out = [['Cierre no determinado', 0, 'Esta lectura no trae el estado de Estructuras (candidato en transición) — sin recomendaciones hasta confirmarlo', 'Gestión de lo ya abierto, fuera de este panel']];
+          } else if (estEstado === 'cierre_no_determinado') {
+            // Abstención explícita: nunca se asume abierta ni cerrada si el calendario de cierre
+            // no es válido para hoy -- mejor no mostrar filas operativas que mostrar unas basadas
+            // en un supuesto silencioso.
+            out = [['Cierre no determinado', 0, 'No se pudo confirmar el horario de cierre efectivo de hoy — sin recomendaciones hasta confirmarlo', 'Gestión de lo ya abierto, fuera de este panel']];
+          } else if (estEstado === 'cerradas') {
+            // P1 (4-dic, tercera auditoría): se quita la referencia interna de bitácora
+            // ("regla aprobada 20-nov, #29") -- es procedencia operativa interna del equipo, no
+            // información que el socio o un auditor externo necesiten para leer el panel.
+            out = [['Estructuras cerradas', 0, 'Después del cierre efectivo' + (lr.estructuras.cierre_cdmx ? ' (' + lr.estructuras.cierre_cdmx + ' CDMX)' : '') + ' no se abren créditos nuevos', 'Solo gestión de lo ya abierto, fuera de este panel']];
+          } else if (!calAcreditado) {
+            // P0 (4-dic, cuarta auditoría): `estEstado` dice "abiertas" según el recolector, pero
+            // el calendario de cierre que ve el propio frontend (misma fuente que el chip de
+            // estado y "Sesión cerrada") no se pudo validar para hoy -- dos señales distintas en
+            // desacuerdo. En vez de confiar en una sola, se abstiene hasta que ambas coincidan.
+            out = [['Calendario no acreditado', 0, 'El calendario de cierre de hoy no se pudo validar contra la fuente confirmada — sin recomendaciones hasta confirmarlo', 'Gestión de lo ya abierto, fuera de este panel']];
+          } else if (gFuture) {
+            // P0 (4-dic, tercera auditoría, causa raíz): mismo principio que `gOld` abajo, pero
+            // para un perfil γ con timestamp POSTERIOR a la lectura actual -- sin esta rama, ese
+            // caso caía al resto de las ramas normales y SÍ publicaba strikes/créditos usando una
+            // observación que, relativa a `lr.t`, todavía no existe.
+            out = [['Perfil γ aún no vigente', 0, 'Perfil γ con timestamp posterior a la lectura actual (' + fmtET(toMin(lr.gt)) + ' ET): insumo no observado aún para este momento · sin créditos ni strikes como recomendación vigente', 'Gestión de lo ya abierto, fuera de este panel']];
+          } else if (gOld) {
+            // P0 (4-dic, auditoría, hallazgo #1): el panel seguía publicando strikes y créditos
+            // como si fueran accionables aunque el perfil γ llevara >50 min vencido -- insumo
+            // indispensable para muros/alas ausente. Abstención efectiva, no solo la píldora
+            // "VENCIDO" en Régimen Gamma: aquí es donde se muestran números operativos.
+            out = [['Perfil γ vencido', 0, 'Perfil γ sin lectura hace ' + ageG + ' min (vencido, última ' + fmtET(toMin(lr.gt)) + ' ET): insumo indispensable para muros y alas ausente · sin créditos ni strikes como recomendación vigente', 'Gestión de lo ya abierto, fuera de este panel']];
+          } else if (!gPresente) {
+            // P0 (4-dic, cuarta auditoría, causa raíz exacta de este hallazgo): perfil γ
+            // completamente ausente (nunca llegó `lr.gt`) -- distinto de vencido o futuro, pero
+            // igual de indispensable para muros y alas. Antes de esta compuerta única, este caso
+            // no tenía rama propia y por eso SÍ se publicaban las cinco estructuras.
+            out = [['Perfil γ ausente', 0, 'Esta lectura no trae perfil γ (sin timestamp de gamma): insumo indispensable para muros y alas ausente · sin créditos ni strikes como recomendación vigente', 'Gestión de lo ya abierto, fuera de este panel']];
+          } else {
+            // `estAutorizado` es `true` aquí por construcción: las 4 condiciones ya se
+            // verificaron arriba, en el mismo orden que exige la autorización -- esta es la única
+            // rama que publica strikes, créditos y débitos como recomendación vigente.
+            out = estRaw.map(r => [r[0], r[1], r[2] + ' · Encaje: ' + estAud[r[0]], r[3]]);
+            if (noPrimaGn) out = out.filter(r => r[0] !== 'Iron condor' && r[0] !== 'Bull put vendido');   // #1
+          }
           return out;
         })()
       };
@@ -1356,7 +1946,14 @@ class Component extends DCLogic {
       const prevClose = (DAY.prev && DAY.prev[tk]) || { SPX: 7580.07, SPY: 755.72, QQQ: 690.49 }[tk];
       LS[tk] = [
         { v: lr.techo[0], c: '#5CC1BF', s: gpos ? 'faint' : 'dash', t: 'Techo ' + fv2(lr.techo[0]) + ' ' + nf(lr.techo) + (gpos ? ' frágil' : '') },
-        lr.pin ? { v: lr.pin[0], c: '#F2EFE8', s: 'solid', t: (lr.pinm ? 'PIN cierre ' + fv2(lr.pin[0]) : (toMin(lr.t) < 780 ? 'Imán ' : 'PIN ') + fv2(lr.pin[0]) + ' ' + nf(lr.pin)) } : null,
+        // P0 (3-dic, candidato canónico): el marcador del mapa ya NO lee lr.pin (campo publicado
+        // por Python con una regla más antigua, sin la ventana 14:30-15:00 ni gX/gP/gMid). Lee
+        // PN.valorCanonico — el mismo número que pinta la tarjeta PIN DE CIERRE y describe la nota.
+        // P1 (4-dic, quinta auditoría): `pinOculto` (futuro o sin cadena) => sin punto, etiqueta
+        // ni tooltip, ni siquiera el estimado de Python (lr.pin) como candidato -- antes esa
+        // rama SÍ lo mostraba cuando PN era nulo, justo el caso "no disponible" que el mapa debe
+        // ocultar igual que la tarjeta. Histórico => tooltip rotula el origen real (`pinOrigenTxt`).
+        pinOculto ? null : { v: PN.valorCanonico, c: '#F2EFE8', s: 'solid', t: (pinEstado === 'historico' ? 'PIN histórico (origen ' + pinOrigenTxt + ') ' : (pinOn ? 'PIN cierre ' : (toMin(lr.t) < 780 ? 'Imán ' : 'PIN '))) + fv2(PN.valorCanonico) + ' · certeza ' + PN.cert },
         { v: lr.zg, c: LC.zg, s: 'none', t: 'Zero Gamma ' + fv2(lr.zg) },
         (lr.cwv || lr.mpv) ? { v: lr.cwv || lr.mpv, c: '#5FD4A0', s: 'none', t: 'Call wall ' + fv2(lr.cwv || lr.mpv) } : null,
         (lr.pwv || lr.mnv) ? { v: lr.pwv || lr.mnv, c: '#F07F74', s: 'none', t: 'Put wall ' + fv2(lr.pwv || lr.mnv) } : null,
@@ -1367,6 +1964,16 @@ class Component extends DCLogic {
       // escala: velas, rango restante y precio; los niveles cercanos entran, los lejanos quedan como etiqueta con flecha
       const core = [lr.px].concat(hasBars ? L.h.concat(L.l) : lr.em).concat(gcS.concat(gpS, gzS).filter(v => v != null));
       if (lr.zg) core.push(lr.zg);
+      // P1 (4-dic, cuarta auditoría, causa raíz): el rango visible del eje (`lo`/`hi`) nunca
+      // incluía el PIN canónico (`PN.valorCanonico`, el mismo número que pinta la tarjeta) -- en
+      // sesión reducida, ese valor puede caer fuera del rango de velas/precio/gamma que sí entraba
+      // en `core`, y el punto se omitía en silencio más abajo (el filtro `q.v >= lo && q.v <= hi`
+      // de `pinDots`). Tarjeta y mapa ya consumen el mismo objeto (PN.valorCanonico); con esto el
+      // eje siempre tiene espacio para ese mismo valor, así que el mapa nunca lo omite mientras la
+      // tarjeta sí lo muestra -- nunca dos fuentes de verdad, solo dos renders del mismo dato.
+      // P1 (4-dic, quinta auditoría): si el PIN está oculto (futuro/sin cadena) no se reserva
+      // espacio en el eje para un valor que no se va a pintar en ningún lado.
+      if (PN && !pinOculto) core.push(PN.valorCanonico);
       let lo = Math.min(...core), hi = Math.max(...core);
       const reach = Math.max((hi - lo) * 0.35, mt * 1.5);
       const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
@@ -1386,17 +1993,58 @@ class Component extends DCLogic {
       }
       const offs = farLv.map(lv => ({ t: (lv.v > hi ? '↑ ' : '↓ ') + lv.t, dir: lv.v > hi ? 'up' : 'down', c: lv.c }));
       // PIN por lectura (manuales + la actual): desde 13:00 = major − por volumen (punto lleno salvo tendencia); antes = imán (hueco)
+      // P0 (3-dic, candidato — caso exacto reportado por GPT): este marcador por lectura NUNCA pasó
+      // por el motor canónico de PN (gX/gP/gMid/gR + ventana 14:30-15:00) — es una cadena de
+      // fallback propia, más vieja, que termina en r.pin[0] (el campo de Python, ya sabido
+      // divergente). Un corte posterior al cierre (p. ej. 16:01 ET) sin r.pwv ni r.gt caía
+      // exactamente en ese último fallback: la tarjeta/mapa (motor canónico) decían 7,395 y este
+      // punto del mapa decía 7,350 — el caso reportado. Corrección: se deja de usar r.pin[0] como
+      // sustituto silencioso; si no hay base confiable (pwv/mn con gt) para esa lectura, el punto
+      // se omite (abstención) en vez de mostrar un número de una regla distinta y ya divergente.
       const pinPts = []; const seenI = {};
+      // P1 (4-dic, tercera auditoría, causa raíz): este bucle recalculaba `v` con una heurística
+      // PROPIA (gpR/late/iman), independiente del motor canónico de PN (gX/gP/gMid/gR + ventana
+      // 14:30-15:00) que ya produce `PN.valorCanonico` para la tarjeta. Para la lectura de HOY
+      // (la más reciente, `lr`) eso es un cuarto cálculo paralelo del mismo PIN -- exactamente el
+      // patrón ya corregido una vez (ver nota de más abajo sobre r.pin[0]), reintroducido aquí
+      // porque esa corrección nunca unificó este punto específico con PN. Reproducido: escenario
+      // de medio día abierto (12:50 ET) → tarjeta 7,350 (PN.valorCanonico) vs. este punto 7,400
+      // (heurística propia, `iman`) — el hallazgo exacto de la auditoría. Para la lectura de hoy
+      // se usa SIEMPRE `PN.valorCanonico` (mismo valor, mismo timestamp `lr.t`, misma vigencia
+      // que la tarjeta); la heurística por lectura solo se conserva para lecturas HISTÓRICAS
+      // (de otros momentos/días), donde no existe un cálculo PN propio que replicar.
       L.reads.forEach(r => {
+        const esHoy = r === lr;
         const mm = toMin(r.t); const i = Math.min(Math.max(0, Math.floor((mm - 510) / 5)), Math.max(0, nC - 1));
         const late = mm >= 780;
-        const gpR = late && r.gt && r.nv != null && ((mm < 870 && +r.nv >= 200) || (mm >= 870 && +r.nv > 500));
-        const v = gpR ? (r.cwv || r.mp) : late ? (r.pwv || (r.gt ? r.mn : null) || (r.pin ? r.pin[0] : null)) : (r.iman || null);
-        if (v == null) return;
+        let v, titleTag;
+        if (esHoy) {
+          // P1 (4-dic, quinta auditoría): el punto de HOY en el mapa debe reflejar el mismo
+          // estado que la tarjeta -- si el PIN está oculto (futuro/sin cadena) este punto
+          // tampoco se pinta (antes se omitía solo si PN era nulo, pero en γ futura seguía
+          // pintando PN.valorCanonico como si fuera un PIN vigente).
+          if (pinOculto || !PN) return;
+          v = PN.valorCanonico;
+          titleTag = pinEstado === 'historico' ? ('PIN (histórico, origen ' + pinOrigenTxt + ')') : 'PIN (igual que la tarjeta)';
+        } else {
+          const gpR = late && r.gt && r.nv != null && ((mm < 870 && +r.nv >= 200) || (mm >= 870 && +r.nv > 500));
+          v = gpR ? (r.cwv || r.mp) : late ? (r.pwv || (r.gt ? r.mn : null)) : (r.iman || null);
+          titleTag = 'PIN (lectura histórica, aprox.)';
+        }
+        if (v == null) return;  // antes: fallback silencioso a r.pin[0] (regla distinta, ver nota arriba)
         seenI[i] = pinPts.length;
-        pinPts.push({ i, v, f: late && semS[i] !== 'r', title: fmtET(toMin(r.t)) + ' · PIN ' + fv2(v) });
+        pinPts.push({ i, v, f: late && semS[i] !== 'r', title: fmtET(toMin(r.t)) + ' · ' + titleTag + ' ' + fv2(v) });
       });
-      const pinNow = PN ? PN.prim : null;
+      // P1 (4-dic, quinta auditoría): esta etiqueta del eje (el pill blanco "◉ valor") leía
+      // PN.prim directo, sin pasar por `pinOculto` -- otra etiqueta más, aparte de la tarjeta
+      // y el marcador principal, que podía revelar el PIN en γ futura o sin cadena. Mismo
+      // candado que el resto: oculta si `pinOculto`.
+      // P1 (4-dic, sexta auditoría): además, cuando el PIN es histórico este pill era
+      // redundante -- la tarjeta y el marcador principal de la gráfica ya muestran el mismo
+      // valor/estado/timestamp de origen; un tercer indicador en el eje no agrega información
+      // y vuelve a dar la apariencia de un valor "en vivo" sobre un dato histórico. Se quita
+      // por completo en histórico (no solo se reetiqueta): `pinNow` solo existe en vigente.
+      const pinNow = (PN && pinEstado === 'vigente') ? PN.prim : null;
       // 24-nov (#17, aprobada 20-nov): muros por Open Interest (estructurales, borde sólido) distintos de los muros por volumen (ya existían; ahora algo más tenues = "sombra").
       // Mín. 15 min por nivel: con lecturas de Perfil γ ~cada hora, comparar contra la lectura anterior ya cubre de sobra ese mínimo.
       const prevRead = L.reads.length > 1 ? L.reads[L.reads.length - 2] : null;
@@ -1405,34 +2053,53 @@ class Component extends DCLogic {
       const oiCW = (lr.cw && lr.cw[0] != null && wallStable(lr.cw[0], prevRead && prevRead.cw && prevRead.cw[0])) ? lr.cw : null;
       const oiPW = (lr.pw && lr.pw[0] != null && wallStable(lr.pw[0], prevRead && prevRead.pw && prevRead.pw[0])) ? lr.pw : null;
       const pills = [
-        (gOld ? lr.mpv : cwN) ? { v: gOld ? lr.mpv : cwN, t: fv2(Math.round(gOld ? lr.mpv : cwN)), bg: '#5FD4A0', fg: '#0B1617', op: 0.75 } : null,   // 21-nov (#13): con perfil vencido, majors propios (Schwab) · 24-nov (#17): muro por volumen
-        (gOld ? lr.mnv : pwN) ? { v: gOld ? lr.mnv : pwN, t: fv2(Math.round(gOld ? lr.mnv : pwN)), bg: '#F07F74', fg: '#FFFFFF', op: 0.75 } : null,
+        (gInvalido ? lr.mpv : cwN) ? { v: gInvalido ? lr.mpv : cwN, t: fv2(Math.round(gInvalido ? lr.mpv : cwN)), bg: '#5FD4A0', fg: '#0B1617', op: 0.75 } : null,   // 21-nov (#13): con perfil vencido, majors propios (Schwab) · 24-nov (#17): muro por volumen · 4-dic (3a auditoría): gInvalido = vencido O futuro
+        (gInvalido ? lr.mnv : pwN) ? { v: gInvalido ? lr.mnv : pwN, t: fv2(Math.round(gInvalido ? lr.mnv : pwN)), bg: '#F07F74', fg: '#FFFFFF', op: 0.75 } : null,
         oiCW ? { v: oiCW[0], t: 'OI ' + fv2(Math.round(oiCW[0])), bg: 'transparent', fg: '#5FD4A0', bd: '#5FD4A0' } : null,
         oiPW ? { v: oiPW[0], t: 'OI ' + fv2(Math.round(oiPW[0])), bg: 'transparent', fg: '#F07F74', bd: '#F07F74' } : null,
-        lr.zg ? { v: lr.zg, t: fv2(Math.round(lr.zg)) + (gOld ? ' · ' + fmtET(toMin(lr.gt)) : ''), bg: '#0B1617', fg: gOld ? '#6F8584' : '#F2EFE8', bd: gOld ? '#3A5254' : '#F2EFE8' } : null,
+        lr.zg ? { v: lr.zg, t: fv2(Math.round(lr.zg)) + (gInvalido ? ' · ' + fmtET(toMin(lr.gt)) : ''), bg: '#0B1617', fg: gInvalido ? '#6F8584' : '#F2EFE8', bd: gInvalido ? '#3A5254' : '#F2EFE8' } : null,
         pinNow && toMin(lr.t) >= 780 ? { v: pinNow, t: '◉ ' + fv2(pinNow), bg: '#FFFFFF', fg: '#0B1617' } : null,
         { v: lr.px, t: fv2(lr.px), bg: '#5FD4A0', fg: '#FFFFFF' }
       ].filter(Boolean);
       // 24-nov (#20, aprobada 20-nov): banda del expected move 2× centrada en la apertura (1× ya existía)
       const emMid = (lr.em[0] + lr.em[1]) / 2;
-      liveCfg = { live: true, start: 510, lo, hi, ticks, em: lr.em, em2: [emMid - 2 * half, emMid + 2 * half], zg: lr.zg, px: lr.px, gpos, gneg, ohlc: { o: L.o, h: L.h, l: L.l, c: L.c, v: L.v }, pre: (L.pre && L.pre.length ? L.pre : (PRE[tk] || []).concat(CH[tk].ohlc.c)), off: [], events: [], dyn: { z: gzS, c: gcS, p: gpS, cen: gcenS }, sem: semS, pinz: null, cabina: true, pinPts: pinPts, pills: pills };
+      liveCfg = { live: true, start: 510, lo, hi, ticks, em: lr.em, em2: [emMid - 2 * half, emMid + 2 * half], zg: lr.zg, px: lr.px, gpos, gneg, ohlc: { o: L.o, h: L.h, l: L.l, c: L.c, v: L.v }, pre: (L.pre && L.pre.length) ? L.pre : (PRE[tk] || []).concat(CH[tk].ohlc.c), off: [], events: [], dyn: { z: gzS, c: gcS, p: gpS, cen: gcenS }, sem: semS, pinz: null, cabina: true, pinPts: pinPts, pills: pills };
       if (L.rows.length) liveRows = L.rows[L.rows.length - 1];
       d.subtitle = d.sym + ' · vencimiento 0DTE de hoy · lecturas cada 15 min · lectura neutral, no es recomendación';
-      if (lr.auto) { d.subtitle = d.sym + ' · vencimiento 0DTE de hoy · cadena Schwab cada minuto · lectura neutral, no es recomendación'; d.stripNote = 'Fuente: Schwab · cadena 0DTE en tiempo real · escala común a puts y calls'; }
+      // P1 (4-dic, tercera auditoría): mismo patrón ya corregido en el pie de página (hallazgo
+      // #9 de la auditoría previa) pero no en este subtítulo/stripNote.
+      if (lr.auto) {
+        d.subtitle = d.sym + ' · vencimiento 0DTE de hoy · cadena Schwab cada minuto · lectura neutral, no es recomendación';
+        d.stripNote = 'Fuente: Schwab · cadena 0DTE en tiempo real · escala común a puts y calls';
+      }
     }
-    const AG = DAY.agenda || [[540, '9:00 · ISM manufactura'], [615, '10:15 · Goolsbee (Fed)']];
-    const nowMin = lr ? toMin(lr.t) : 0;
-    const nextAg = AG.find(a => a[0] > nowMin);
+    // P0 (3-dic, candidato): DAY.agenda nunca llega poblado — ni auto.json (el recolector solo
+    // publica day.title/day.prev) ni data.json (day: {}) traen jamás ese campo — así que el chip
+    // "Próximo evento" y el panel "Agenda de hoy" SIEMPRE mostraban los 2 eventos de ejemplo
+    // hardcodeados como si fueran reales, incluso en vivo. Pendiente de decisión del socio: de
+    // dónde sale el calendario real (¿01 Knowledge Base?, ¿02?) — mientras tanto, mostrar
+    // honestamente la ausencia de fuente en vez de inventar un evento.
+    const AG = Array.isArray(DAY.agenda) && DAY.agenda.length ? DAY.agenda : null;
+    // `nowMin` ya se calculó más arriba, junto con `calAcreditado`/`cerradoHoy` (misma autoridad
+    // que usa la compuerta de Estructuras) -- se reutiliza aquí, nunca un segundo cálculo paralelo.
+    const nextAg = AG ? AG.find(a => a[0] > nowMin) : null;
     const agTxt = a => fmtET(a[0]) + ' · ' + String(a[1]).replace(/^\s*\d{1,2}:\d{2}\s*·\s*/, '');
-    const nextEv = nextAg ? agTxt(nextAg) : 'Sin más eventos hoy';
-    const agEvents = AG.map(a => ({ time: fmtET(a[0]), name: String(a[1]).replace(/^\s*\d{1,2}:\d{2}\s*·\s*/, ''), detail: a[2] || '' }));
+    const nextEv = !AG ? 'Sin fuente de calendario' : nextAg ? agTxt(nextAg) : 'Sin más eventos hoy';
+    const agEvents = AG ? AG.map(a => ({ time: fmtET(a[0]), name: String(a[1]).replace(/^\s*\d{1,2}:\d{2}\s*·\s*/, ''), detail: a[2] || '' })) : [];
+    // P2 (4-dic, auditoría, hallazgo #9/corrección propia): `offl` compara la hora real del
+    // reloj (new Date()) contra lr.t para detectar al recolector caído. Con el fix de LIVE.date
+    // (arriba, hallazgo #2) ahora LIVE.date sí coincide con "hoy" real.
     const offl = (() => { try { const p_ = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: 'numeric', weekday: 'short' }).formatToParts(new Date()); const g_ = t => p_.find(x => x.type === t).value; const rm = +g_('hour') * 60 + +g_('minute'), hoy = g_('year') + '-' + g_('month') + '-' + g_('day'); const habil = !['Sat', 'Sun'].includes(g_('weekday')) && !['2026-11-26', '2026-12-25', '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31', '2027-06-18', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24'].includes(hoy); if (!habil || rm < 515 || rm >= 900) return null; if (!lr || LIVE.date !== hoy) return 'sin datos de hoy'; const ag = rm - toMin(lr.t); return ag > 5 ? 'última lectura ' + fmtET(toMin(lr.t)) + ' ET (hace ' + ag + ' min)' : null; } catch (e) { return null; } })();
     const redChip = 'display: flex; align-items: center; gap: 8px; border: 1px solid #F07F74; background: #351A18; color: #F07F74; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700', redDot = 'width: 7px; height: 7px; border-radius: 50%; background: #F07F74';
+    // `closeMinCDMX`/`cerradoHoy`/`calAcreditado` ya se calcularon más arriba (misma autoridad:
+    // el cierre publicado en `LIVE.session_calendar`, validado con `scValido`) -- el chip de
+    // estado, "Sesión cerrada" y la compuerta de Estructuras leen la MISMA variable, nunca
+    // cálculos paralelos que podrían divergir.
     const status = offl ? { txt: 'FUERA DE LÍNEA · ' + offl, chip: redChip, dot: redDot } : lr
-      ? { txt: (nowMin < 510 ? 'Pre-market' : (nowMin >= 900 ? 'Cierre' : 'En vivo')) + ' · lectura ' + fmtET(nowMin) + ' ET', chip: 'display: flex; align-items: center; gap: 8px; border: 1px solid #1F4D47; background: #0F2421; color: #5FD4C4; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 500', dot: 'width: 7px; height: 7px; border-radius: 50%; background: #5FD4A0' }
+      ? { txt: (nowMin < 510 ? 'Pre-market' : (cerradoHoy == null ? 'Estado no determinado' : cerradoHoy ? 'Cierre' : 'En vivo')) + ' · lectura ' + fmtET(nowMin) + ' ET', chip: 'display: flex; align-items: center; gap: 8px; border: 1px solid #1F4D47; background: #0F2421; color: #5FD4C4; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 500', dot: 'width: 7px; height: 7px; border-radius: 50%; background: #5FD4A0' }
       : { txt: 'Sin datos de hoy · recolector apagado', chip: 'display: flex; align-items: center; gap: 8px; border: 1px solid #5A2A26; background: #351A18; color: #F07F74; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 500', dot: 'width: 7px; height: 7px; border-radius: 50%; background: #F07F74' };
     const nxt = lr ? nowMin + 15 : 0;
-    const readTxt = lr && lr.auto ? 'Cadena Schwab cada minuto' + (lr.gt ? ' · perfil γ ' + fmtET(toMin(lr.gt)) + ' ET' + (gOld ? ' ⚠ vencido (hace ' + ageG + ' min)' : gAmb ? ' (hace ' + ageG + ' min)' : '') : '') + ((() => { try { const p_ = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date()); const g_ = t => p_.find(x => x.type === t).value; const rm = +g_('hour') * 60 + +g_('minute'), hoy = g_('year') + '-' + g_('month') + '-' + g_('day'), ag = rm - toMin(lr.t); return (LIVE.date === hoy && rm >= 510 && rm <= 900 && ag > 10) ? ' · ⚠ Schwab sin datos hace ' + ag + ' min' : ''; } catch (e) { return ''; } })()) : lr ? (nowMin >= 900 ? 'Sesión cerrada' : 'Próxima lectura ~' + fmtET(nxt) + ' ET') : 'Los paneles de abajo son un ejemplo, no el mercado de hoy';
+    const readTxt = (lr && lr.auto ? 'Cadena Schwab cada minuto' + (lr.gt ? ' · perfil γ ' + fmtET(toMin(lr.gt)) + ' ET' + (gFuture ? ' ⚠ aún no vigente' : gOld ? ' ⚠ vencido (hace ' + ageG + ' min)' : gAmb ? ' (hace ' + ageG + ' min)' : '') : '') + ((() => { try { const p_ = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date()); const g_ = t => p_.find(x => x.type === t).value; const rm = +g_('hour') * 60 + +g_('minute'), hoy = g_('year') + '-' + g_('month') + '-' + g_('day'), ag = rm - toMin(lr.t); return (LIVE.date === hoy && rm >= 510 && rm <= 900 && ag > 10) ? ' · ⚠ Schwab sin datos hace ' + ag + ' min' : ''; } catch (e) { return ''; } })()) : lr ? (cerradoHoy == null ? 'Cierre no acreditado para hoy · no se asume sesión cerrada ni abierta' : cerradoHoy ? 'Sesión cerrada' : 'Próxima lectura ~' + fmtET(nxt) + ' ET') : 'Los paneles de abajo son un ejemplo, no el mercado de hoy');
     const GEXS = {
       SPX: {7450:-240,7460:-57,7470:-31,7480:-40,7490:-241,7500:-729,7510:-78,7520:-110,7530:-62,7540:-152,7550:-514,7560:-93,7570:-316,7580:-138,7590:-272,7600:-1156,7610:-183,7620:-263,7630:-88,7640:-142,7650:-374,7660:54,7670:-4,7680:-36,7690:-7,7700:-161,7710:-9,7720:9},
       SPY: {743:-4.2,744:-7.0,745:-36.1,746:-18.0,747:-7.5,748:-7.8,749:-5.4,750:-123.5,751:-12.9,752:-14.0,753:-22.8,754:-32.9,755:-100.7,756:-36.1,757:-107.6,758:-28.2,759:-61.0,760:-169.4,761:-8.5,762:-11.4,763:-19.0,764:-22.4,765:-97.8,766:-4.0,767:13.5,768:0.5,769:8.1,770:13.9},
@@ -1522,8 +2189,28 @@ class Component extends DCLogic {
         return (L.x ? (L.x >= 1.5 ? 'spread muy abierto · ' : L.x >= 1.2 ? 'spread abriéndose · ' : 'normal · ') : 'base a las 9:00 ET · ') + 'calls ' + d('C') + ' · puts ' + d('P'); })(),
       apert: (TPj.apertura || []).slice(0, 3).map(a => a.k + a.t + ' ' + (a.x ? a.x + '×' : 'nuevo')).join(' · ') || '—'
     } : { on: false };
+    // P0 (3-dic, candidato): d.tech/d.log/d.confluence nunca se reasignan con datos reales (D[tk]
+    // es el objeto de ejemplo estático, congelado 2-nov) y hoy solo quedan ocultos porque LIVE.on
+    // fuerza la vista Simple (showToggle: !LIVE.on). Si el recolector cayera un día completo
+    // (LIVE.on=false), el toggle reaparece y esos 3 paneles mostrarían el ejemplo como si fuera
+    // de hoy. datosHoyOK se calcula explícitamente (no implícitamente por LIVE.on) y hoy es
+    // siempre falso porque no existe ninguna fuente real para esos 3 paneles todavía; el día que
+    // 02/01 publiquen un equivalente real con su propio timestamp, esta condición pasa a
+    // comprobar su frescura real en vez de ocultar siempre.
+    const datosHoyOK = false; // sin fuente real conectada a tech/log/confluence — ver nota arriba
+    const dSafe = datosHoyOK ? d : Object.assign({}, d, { tech: [], log: [], confluence: [] });
+    const sinDatosHoy = !datosHoyOK; // el motor de templates no soporta `!` dentro de {{...}}: se expone ya negado
     return {
-      d, rows, tabs, tp,
+      d: dSafe, rows, tabs, tp, datosHoyOK, sinDatosHoy,
+      // P0 (3-dic, candidato canónico): `d.footer` es el objeto estático congelado (2-nov) y
+      // SIEMPRE se mostraba tal cual, incluso en vivo (confirmado: `const d = D[tk]` nunca se
+      // sobreescribe) — por eso el pie de página decía "Fuentes: TradingView (tiempo real)..."
+      // cuando en realidad la vista en vivo corre 100% sobre Schwab, sin TradingView conectado.
+      // footerTxt separa esto: en vivo usa el texto real aprobado el 20-nov; fuera de vivo
+      // conserva el texto del propio ejemplo estático (coherente con sus propios datos de muestra).
+      footerTxt: (LIVE.on
+        ? 'Fuentes: Schwab (cotizaciones, cadena 0DTE, streamer y tape en tiempo real). Perfil γ Classic: lectura manual (Gexbot). TradingView no está conectado.'
+        : d.footer),
       tape: d.tickers.map(sem),
       profScale: 'barra mayor = ' + fmtP(pmx), prof, profL: (mode === 'gex' || mode === 'gexv') ? '◀ GEX −' : '◀ Puts', profR: (mode === 'gex' || mode === 'gexv') ? 'GEX + ▶' : 'Calls ▶',
       showGex: () => this.setState({ mode: 'gex' }),
@@ -1536,8 +2223,31 @@ class Component extends DCLogic {
       status: blockedReading ? {...status,txt:'Lectura incompleta'} : status,
       nextEv: blockedReading && !DAY.agenda ? 'Calendario no disponible' : nextEv,
       readTxt: blockedReading ? 'Sin niveles acreditados para ' + tk + '. Reintentando automáticamente.' : readTxt,
-      showReading: !blockedReading, showToggle: !LIVE.on,
-      dayTitle: DAY.title || 'Lectura del lunes 2 de noviembre', emTag: LIVE.on ? 'EM hoy' : 'EM lun',
+      showReading: !blockedReading,
+      // P0 (3-dic, candidato canónico): el aviso "son un ejemplo, no el mercado de hoy" ya existía
+      // y ya estaba correctamente condicionado a `lr` (no a LIVE.on) — el hallazgo real es que su
+      // estilo (11px, gris apagado) es indistinguible del resto de texto secundario. Se refuerza
+      // visualmente SOLO cuando `!lr` (datos de ejemplo), sin tocar la lógica que ya decide cuándo
+      // mostrarlo.
+      readTxtStyle: lr ? 'font-size: 11px; color: #93A9A9' : 'font-size: 12px; font-weight: 700; color: #F07F74',
+      showToggle: !LIVE.on,
+      // P1 (3-dic, candidato, item 2): el título del header (<h1>, el texto más prominente de
+      // toda la pantalla) caía en un literal fijo "2 de noviembre" cuando `LIVE.day` falta
+      // (data.json vacío/corrupto o aún no cargado) -- a diferencia del subtítulo de abajo
+      // (ya corregido, dice "SIN DATOS DE HOY: ejemplo estático"), este fallback no avisaba
+      // nada y podía confundirse con la fecha real. Nunca se inventa una fecha.
+      dayTitle: DAY.title || 'Sin datos de hoy', emTag: LIVE.on ? 'EM hoy' : 'EM lun',
+      // 3-dic (candidato P3, contrato de 02): session_calendar en la raíz de auto.json,
+      // 4 claves exactas (session_date/close_time/timezone/source). Se valida aquí de
+      // nuevo (nunca se confía ciegamente en lo publicado) antes de mostrar una hora;
+      // si falta o no calida, "cierre no acreditado" -- nunca una hora inventada.
+      sessionCalendarTxt: window.scValido(LIVE.session_calendar, LIVE.date)
+        ? `Cierre oficial ${LIVE.session_calendar.close_time} ${LIVE.session_calendar.timezone === 'America/New_York' ? 'ET' : LIVE.session_calendar.timezone}`
+        : 'Cierre no acreditado',
+      sessionCalendarOk: window.scValido(LIVE.session_calendar, LIVE.date),
+      // 3-dic (candidato, auditoría visual independiente): identificador de versión
+      // siempre visible -- para saber exactamente qué build se está mirando.
+      buildTxt: 'v' + (window.BUILD || '?'),
       isSimple, isFull: !isSimple,
       showSimple: () => this.setState({ view: 'simple' }),
       showFull: () => this.setState({ view: 'full' }),
@@ -1567,113 +2277,13 @@ class Component extends DCLogic {
       volPressed: mode === 'vol' ? 'true' : 'false',
       oiBtnStyle: mode === 'oi' ? on : off,
       volBtnStyle: mode === 'vol' ? on : off,
-      events: agEvents, agTitle: LIVE.on ? 'Agenda de hoy · ET' : 'Agenda · ET'
+      events: agEvents, hasAgenda: !!AG, sinAgenda: !AG, agTitle: LIVE.on ? 'Agenda de hoy · ET' : 'Agenda · ET'
     };
   }
 }
 
 window.__boot(Component);
 window.__load();
-</script>
-
-<script>
-// === GEXBOT STATE · GATEWAY (candidato, 2-dic-2026) ===
-// Aislado a propósito: NO toca DATA/AUTO/TAPE/LIVE_DATA/merge()/render()/
-// Component ni el <template id="tpl"> existentes. Lee EXCLUSIVAMENTE
-// gexbot_state.json (rama live). Cero GET a Gexbot ni al Gateway: el
-// navegador solo lee el archivo ya publicado en GitHub. Si este bloque
-// falla por cualquier motivo, el resto del Flight Deck sigue intacto.
-(function () {
-  const GEXSTATE_URLS = [
-    'https://api.github.com/repos/eazpiroz/katapunta-0dte/contents/gexbot_state.json?ref=live',
-    'https://raw.githubusercontent.com/eazpiroz/katapunta-0dte/live/gexbot_state.json'
-  ];
-  const PERFIL_ORDEN = [
-    ['gex_zero', 'GEX'], ['delta_zero', 'Delta'], ['gamma_zero', 'Gamma'],
-    ['vanna_zero', 'Vanna'], ['charm_zero', 'Charm']
-  ];
-  let ultimo = null;
-
-  function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-
-  function fmtET(iso) {
-    try {
-      return new Intl.DateTimeFormat('es-MX', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(iso)) + ' ET';
-    } catch (e) { return iso || '—'; }
-  }
-
-  function pintar() {
-    const el = document.getElementById('gexbot-state-card');
-    if (!el) return;
-    if (!ultimo) { el.innerHTML = ''; return; } // sin feed: tarjeta oculta por completo
-
-    const vencido = ultimo.expires_at ? (new Date() > new Date(ultimo.expires_at)) : false;
-    const pillTxt = vencido ? 'VENCIDO' : 'VIGENTE';
-    const pillCol = vencido ? '#F07F74' : '#5FD4A0';
-
-    let filas = '';
-    for (const [clave, nombre] of PERFIL_ORDEN) {
-      const p = (ultimo.profiles || {})[clave];
-      if (!p || !p.disponible) {
-        filas += `<div style="display:flex;justify-content:space-between;padding:4px 0;color:#93A9A9;">
-          <span>${nombre}</span><span>— sin perfil</span></div>`;
-        continue;
-      }
-      let valorTxt, valorCol = '#93A9A9';
-      if (clave === 'gex_zero') {
-        if (p.nivel_cruce_signo_state != null) {
-          valorTxt = Number(p.nivel_cruce_signo_state).toLocaleString('en-US', { maximumFractionDigits: 1 });
-          valorCol = '#F2EFE8';
-        } else {
-          valorTxt = 'sin cruce de cero en el rango';
-        }
-      } else {
-        const c = p.coverage || {};
-        valorTxt = (c.min_strike != null && c.max_strike != null)
-          ? `cobertura ${c.min_strike}–${c.max_strike} (${c.strikes ?? '?'} strikes)`
-          : 'solo procedencia';
-      }
-      filas += `<div style="display:flex;justify-content:space-between;padding:4px 0;border-top:1px solid #1E3739;">
-        <span style="color:#93A9A9;">${nombre}</span>
-        <span style="font-family:'IBM Plex Mono',monospace;color:${valorCol};">${esc(valorTxt)}</span>
-      </div>`;
-    }
-
-    el.innerHTML = `
-      <details style="background:#112123;border:1px solid #1E3739;border-radius:8px;margin:12px 0;color:#F2EFE8;font-family:Poppins,system-ui,sans-serif;">
-        <summary style="color:#5CC1BF;letter-spacing:.2em;text-transform:uppercase;font-size:11px;padding:10px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;">
-          <span>GEXBOT STATE · GATEWAY</span>
-          <span style="font-size:10px;padding:2px 8px;border-radius:999px;background:${pillCol}22;color:${pillCol};border:1px solid ${pillCol};">${pillTxt}</span>
-        </summary>
-        <div style="padding:0 14px 14px;font-size:13px;">
-          <div style="color:#93A9A9;font-size:11px;margin:6px 0 10px;">
-            Datos al ${esc(fmtET(ultimo.origin_at))} · vence ${esc(fmtET(ultimo.expires_at))}<br>
-            ${esc(ultimo.procedencia || '')}
-          </div>
-          ${filas}
-          <div style="color:#93A9A9;font-size:10px;margin-top:10px;">
-            Solo cruce de signo State acreditado (gex_zero). No es Zero Gamma Classic.
-            Magnitudes con unidades no verificadas: no se muestran.
-            snapshot ${esc((ultimo.snapshot_id || '').slice(0, 12))}…
-          </div>
-        </div>
-      </details>`;
-  }
-
-  async function cargarGexbotState() {
-    for (const u of GEXSTATE_URLS) {
-      try {
-        const r = await fetch(u, { headers: { Accept: 'application/vnd.github.raw+json' }, cache: 'no-cache' });
-        if (r.ok) { ultimo = JSON.parse(await r.text()); break; }
-      } catch (e) { console.error('gexbot_state fetch', e); }
-    }
-    pintar();
-  }
-
-  cargarGexbotState();
-  setInterval(cargarGexbotState, 45000); // misma cadencia que auto.json/tape.json
-  setInterval(pintar, 5000); // re-evalúa VENCIDO contra el reloj del navegador sin refetch
-})();
 </script>
 </body>
 </html>
