@@ -36,7 +36,21 @@ def ahora_et():
         return dt.datetime.now(dt.timezone(dt.timedelta(hours=-5)))
 
 
-def revisar():
+def relanzar_bot():
+    """Levanta el bot de papel en su propia consola, igual que iniciar_papel.bat
+    (python papel_bot.py, en esta misma carpeta) pero sin bloquear salud.py mientras
+    el bot sigue corriendo. Devuelve True si pudo lanzar el proceso (no garantiza que
+    el bot se quede arriba -- eso lo confirma la siguiente revisión, 10 min después)."""
+    import subprocess
+    try:
+        flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)  # 0 en no-Windows: no aplica aquí, pero no truena
+        subprocess.Popen([sys.executable, str(HERE / "papel_bot.py")], cwd=str(HERE), creationflags=flags)
+        return True
+    except Exception:
+        return False
+
+
+def revisar(est, simular=False):
     t = ahora_et()
     hoy, m = t.date().isoformat(), t.hour * 60 + t.minute
     habil = t.weekday() < 5 and hoy not in HOLI
@@ -64,13 +78,36 @@ def revisar():
                               + ("todo el día" if edad is None else f"{edad:.0f} min")
                               + ". Revisa su ventana (puede estar pidiendo el login de Schwab)."))
         # 3 · bot de papel (su candado es un puerto local ocupado mientras corre)
+        # P0 (9-dic, GO socio -- autonomía de arranque y recuperación): antes solo avisaba que
+        # estaba caído; ahora intenta relanzarlo él mismo (mismo arranque que iniciar_papel.bat:
+        # python papel_bot.py, en esta misma carpeta -- `HERE`, igual que el resto de este archivo
+        # ya usa para historial/ESTADO/el propio import de papel_bot). Tope de 3 intentos por día,
+        # guardado en el MISMO `est`/`salud_estado.json` que ya existía para el límite de avisos
+        # (sin archivo nuevo) -- evita un ciclo de relanzamiento silencioso si algo de fondo está
+        # roto (p. ej. falta login de Schwab); al llegar al tope, deja de relanzar y SÍ avisa (
+        # mismo canal de siempre, mismo límite de una alerta por hora). `--probar` (`simular`)
+        # queda de solo lectura, como documenta el encabezado: ni relanza ni escribe estado.
+        # No toca `papel_bot.py` ni su candado -- solo usa la misma señal (puerto libre) que ya
+        # existía para decidir cuándo intentar.
         s = socket.socket()
         try:
             s.bind(("127.0.0.1", 47321))
-            problemas.append(("bot", "El bot de papel no está corriendo. Ábrelo con iniciar_papel.bat."))
+            s.close()
+            if simular:
+                problemas.append(("bot", "El bot de papel no está corriendo. (--probar: no se intenta relanzar ni se guarda estado.)"))
+            else:
+                if est.get("bot_dia") != hoy:
+                    est["bot_dia"], est["bot_intentos"] = hoy, 0
+                if est.get("bot_intentos", 0) < 3:
+                    ok = relanzar_bot()
+                    est["bot_intentos"] = est.get("bot_intentos", 0) + 1
+                    if not ok:
+                        problemas.append(("bot", "El bot de papel no está corriendo y no pude relanzarlo "
+                                          f"(intento {est['bot_intentos']}/3). Ábrelo con iniciar_papel.bat."))
+                else:
+                    problemas.append(("bot", "El bot de papel sigue caído tras 3 intentos de relanzarlo hoy. "
+                                      "Revísalo a mano con iniciar_papel.bat (puede faltar el login de Schwab u otro error de fondo)."))
         except OSError:
-            pass
-        finally:
             s.close()
 
     # 4 · pre-market
@@ -85,23 +122,32 @@ def revisar():
 
 
 def main():
-    t, problemas = revisar()
-    if "--probar" in sys.argv:
+    # P0 (9-dic): `est` se carga ANTES de revisar (antes se cargaba después, cuando `revisar()`
+    # no necesitaba tocar estado) porque ahora `revisar()` también guarda ahí el conteo de
+    # relanzamientos del bot -- un solo archivo, una sola lectura/escritura, igual que antes.
+    simular = "--probar" in sys.argv
+    if simular:
+        est = {}  # --probar no toca el archivo de estado, ni para leer ni para escribir
+    else:
+        try:
+            est = json.loads(ESTADO.read_text(encoding="utf-8"))
+        except Exception:
+            est = {}
+    t, problemas = revisar(est, simular=simular)
+    if simular:
         print(f"{t:%Y-%m-%d %H:%M} ET · " + ("todo bien" if not problemas else f"{len(problemas)} aviso(s)"))
         for k, txt in problemas:
             print(f"  [{k}] {txt}")
         return
-    try:
-        est = json.loads(ESTADO.read_text(encoding="utf-8"))
-    except Exception:
-        est = {}
     nuevos = [(k, txt) for k, txt in problemas if time.time() - est.get(k, 0) > 3600]
-    if not nuevos:
-        return
-    import papel_bot as P
-    for k, txt in nuevos:
-        P.mandar_yo(f"KATAPUNTA · Revisar {k}", txt, ["warning"], 5)
-        est[k] = time.time()
+    if nuevos:
+        import papel_bot as P
+        for k, txt in nuevos:
+            P.mandar_yo(f"KATAPUNTA · Revisar {k}", txt, ["warning"], 5)
+            est[k] = time.time()
+    # se guarda siempre que no sea --probar (no solo cuando hay avisos nuevos): el conteo de
+    # relanzamientos del bot (`bot_dia`/`bot_intentos`) puede haber cambiado aunque ningún
+    # problema haya cruzado el límite de una alerta por hora.
     ESTADO.write_text(json.dumps(est), encoding="utf-8")
 
 
