@@ -1039,16 +1039,44 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
       // todo-o-nada, nunca mezcla campos de ambas fuentes en el mismo ciclo. Solo SPX (el
       // contrato es ticker=SPX). nv NUNCA se toca aquí (ver nota en el bloque GEXBOT CLASSIC).
       let clasicoAplicado = false;
-      if (tk === 'SPX' && window.CLASSIC_LIVE && window.CLASSIC_LIVE.estado === 'LIVE' && window.CLASSIC_LIVE.payload) {
-        const cl = window.CLASSIC_LIVE.payload, cm = cl.metrics;
-        const originMs = gcParseInstant(cl.origin_at);
-        if (cm && typeof cm.zero_gamma === 'number' && typeof cm.mpos_vol === 'number' && typeof cm.mneg_vol === 'number' && originMs !== null) {
-          const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', hourCycle: 'h23', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date(originMs)).map(x => [x.type, x.value]));
-          ar.zg = cm.zero_gamma; ar.gt = p.hour + ':' + p.minute; ar.cwv = cm.mpos_vol; ar.pwv = cm.mneg_vol;
-          clasicoAplicado = true;
+      if (tk === 'SPX') {
+        if (window.CLASSIC_LIVE && window.CLASSIC_LIVE.estado === 'LIVE' && window.CLASSIC_LIVE.payload) {
+          const cl = window.CLASSIC_LIVE.payload, cm = cl.metrics;
+          const originMs = gcParseInstant(cl.origin_at);
+          if (cm && typeof cm.zero_gamma === 'number' && typeof cm.mpos_vol === 'number' && typeof cm.mneg_vol === 'number' && originMs !== null) {
+            const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', hourCycle: 'h23', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date(originMs)).map(x => [x.type, x.value]));
+            ar.zg = cm.zero_gamma; ar.gt = p.hour + ':' + p.minute; ar.cwv = cm.mpos_vol; ar.pwv = cm.mneg_vol;
+            // P0 (9-dic, hallazgo del socio -- "elimina cualquier mezcla de Net GEX antiguo con
+            // Classic vigente"): nv nunca lo acredita Classic (escala/unidad sin acreditar por
+            // contrato) y el recolector NUNCA lo publica (confirmado: no existe esa clave en
+            // `read`) -- su único origen posible es la lectura manual vieja. Se anula de forma
+            // explícita e incondicional aquí (no basta con "no tocarlo": un valor de un ciclo
+            // previo no debe poder sobrevivir). `_classicOrigenMs` guarda el instante exacto
+            // (no truncado a minuto) para el chequeo de "futuro" con precisión real, más abajo.
+            ar.nv = null; ar._classicOrigenMs = originMs;
+            clasicoAplicado = true;
+          }
         }
-      }
-      if (!clasicoAplicado && mg && mg.gt && mg.zg && mins(ar.t) - mins(mg.t) <= 65) { ar.zg = mg.zg; ar.gt = mg.gt; ar.cwv = mg.mp; ar.pwv = mg.mn; if (mg.nv != null) ar.nv = mg.nv; }
+        // P0 (9-dic, hallazgo del socio -- retroceso silencioso de 48 min, investigación de
+        // fondo): Classic es la ÚNICA autoridad de γ para SPX desde que fue acreditado (GO
+        // 11:08). Si este ciclo no está LIVE, SPX NO debe caer ni al mecanismo manual del
+        // navegador (`mg`, antes se evaluaba aquí mismo) ni al valor que el recolector ya trae
+        // horneado en `x.read.gt/zg/mp/mn` -- `tools/flightdeck_recolector.py` (líneas ~545-553)
+        // tasa esos campos de la ÚLTIMA fila de `data.json.SPX.reads` con la ÚNICA condición de
+        // ser "de hoy", sin ningún control de antigüedad (a diferencia del propio mecanismo
+        // manual del navegador, que sí exige <=65 min). Por eso, sin este borrado explícito, una
+        // caída de Classic de solo unos minutos (gap de TTL360 entre cortes del Gateway, ver
+        // informe) dejaba ver silenciosamente la lectura manual de HACE 48 MINUTOS como si fuera
+        // la actual -- exactamente el síntoma reportado (Gamma retrocediendo de 12:21 a 11:33
+        // ET). La anulación aquí hace caer a SPX, de forma honesta, al modo ya existente "sin
+        // perfil γ, por volumen (OI)" (`byVol`/`noG`/pill "SIN LECTURA", más abajo) -- abstención
+        // real del régimen y de la intensidad, nunca una lectura vieja disfrazada de vigente.
+        // PIN sigue acreditado en este modo vía su propia cadena de respaldo ya existente
+        // (`cp = lr.cwv || lr.mpv`, `cn = lr.pwv || lr.mnv`: majors por OI, no por γ) -- no se
+        // apaga PIN por completo, solo la parte que dependía de un perfil γ que ahora mismo no
+        // existe.
+        if (!clasicoAplicado) { ar.gt = null; ar.zg = null; ar.cwv = null; ar.pwv = null; ar.nv = null; }
+      } else if (mg && mg.gt && mg.zg && mins(ar.t) - mins(mg.t) <= 65) { ar.zg = mg.zg; ar.gt = mg.gt; ar.cwv = mg.mp; ar.pwv = mg.mn; if (mg.nv != null) ar.nv = mg.nv; }
       L.reads = manual.concat([ar]);
       // 7-dic: historial de sesión por ticker, acumulado SOLO en el navegador (no es un
       // contrato del recolector, no sustituye `t10_hist` ni ningún campo acreditado futuro).
@@ -1714,7 +1742,7 @@ class Component extends DCLogic {
     // infiere cerrado/abierto sin calendario.
     const cerradoHoy = closeMinCDMX != null ? nowMin >= closeMinCDMX : null;
     const calAcreditado = closeMinCDMX != null;
-    const ageG = (lr && lr.gt) ? toMin(lr.t) - toMin(lr.gt) : null;   // 21-nov (#6): edad del perfil γ en minutos
+    const ageGTruncado = (lr && lr.gt) ? toMin(lr.t) - toMin(lr.gt) : null;   // 21-nov (#6): edad del perfil γ en minutos
     // P0 (4-dic, tercera auditoría, causa raíz): `ageG` negativo significa que el perfil γ trae
     // un timestamp POSTERIOR a `lr.t` (la hora efectiva de esta lectura, as_of) -- una
     // observación del futuro relativo a lo que se está evaluando ahora mismo. Antes solo se
@@ -1723,7 +1751,28 @@ class Component extends DCLogic {
     // hallazgo exacto de la auditoría: créditos/strikes a las 12:50 ET usando γ de las 13:00 ET).
     // `gFuture` es un rechazo explícito de datos futuros, no una extensión del control de
     // antigüedad -- antigüedad y futuro son violaciones distintas de la misma regla (as_of).
-    const gFuture = ageG != null && ageG < 0;
+    // P0 (9-dic, hallazgo del socio -- "FUTURO" espurio con Classic automático; revisado de nuevo
+    // tras su pedido "compatibilidad temporal entre Classic y Schwab para los cálculos
+    // combinados, no únicamente contra el reloj actual"): `lr.t` (chain Schwab) y `lr.gt` (γ)
+    // venían de dos relojes independientes, cada uno truncado a minuto ANTES de restar ("H:MM",
+    // sin segundos) -- dos lecturas genuinamente simultáneas pueden diferir en 1 minuto entero
+    // por puro redondeo de truncado, sin ningún desfase real. La primera corrección solo
+    // arreglaba la frontera de "futuro" dejando ageG mismo con la resta truncada (seguía
+    // comparando DOS relojes distintos para "vencido"/"ambiguo"). Ahora, cuando el origen es
+    // Classic, `ar._classicOrigenMs` (instante exacto, sin truncar, guardado en merge()) se
+    // compara DIRECTO contra el reloj real (`Date.now()`) -- Schwab deja de intervenir por
+    // completo en el cálculo de edad para SPX+Classic, eliminando el origen mismo del ruido de
+    // truncado (ya no son dos relojes/formatos distintos entre sí, sino uno real contra el reloj
+    // real). Edad y "futuro" quedan bajo el mismo criterio de precisión. Sin ese dato (SPY/QQQ,
+    // mecanismo manual sin segundos disponibles) se conserva intacto el cálculo original por
+    // minuto -- la precisión real sustituye la tolerancia ancha donde existe, en vez de depender
+    // de ella en todos los casos.
+    const ageGPreciso = (lr && lr._classicOrigenMs != null) ? (Date.now() - lr._classicOrigenMs) / 60000 : null;
+    const ageG = ageGPreciso != null ? ageGPreciso : ageGTruncado;
+    // Tolerancia de 15s (en minutos) solo para la frontera "futuro" con precisión real -- cubre
+    // latencia de red/proceso y el `clock_skew_ms` del propio Gateway (verificado <1s), nunca
+    // ruido de truncado de minuto (que ya no existe en esta rama).
+    const gFuture = ageGPreciso != null ? (ageGPreciso < -0.25) : (ageG != null && ageG < 0);
     const gOld = ageG != null && ageG > 50, gAmb = ageG != null && ageG > 30 && !gFuture;
     // gInvalido = "no usable para decisiones", por cualquiera de las dos razones de tiempo
     // (vencido o futuro) -- todo lo que antes solo se apagaba con `gOld` debe apagarse también
@@ -1912,7 +1961,7 @@ class Component extends DCLogic {
         // caía al resto de las ramas y SÍ producía filtro/recomendación, con γ de un momento que
         // aún no ha ocurrido relativo a `lr.t`. Rechazo explícito, misma abstención que vencido.
         : gFuture ? { c: '#93A9A9', t: 'Perfil γ con timestamp posterior a la lectura (' + fmtET(toMin(lr.gt)) + ' ET, aún no vigente) · régimen y PIN sin confirmar, no hay filtro de entrada' }
-        : gOld ? { c: '#93A9A9', t: 'Perfil γ vencido: última lectura hace ' + ageG + ' min (' + fmtET(toMin(lr.gt)) + ' ET) · régimen y PIN sin confirmar, no hay filtro de entrada' }
+        : gOld ? { c: '#93A9A9', t: 'Perfil γ vencido: última lectura hace ' + Math.round(ageG) + ' min (' + fmtET(toMin(lr.gt)) + ' ET) · régimen y PIN sin confirmar, no hay filtro de entrada' }
         : tendencia ? { c: R, t: 'Tendencia: precio ' + (lado > 0 ? 'arriba del call wall' : 'abajo del put wall') + ' ' + fuera * 5 + ' min' + (nvTxt ? ', ' + nvTxt : '') + ' · no IC, no vender el lado ' + (lado > 0 ? 'de calls' : 'de puts') }
         : enLim ? { c: '#E6B655', t: 'Régimen indefinido: precio a ' + fv2(Math.round(Math.abs(dz) * 10) / 10) + ' pts del Zero Gamma · esperar' }
         : noPrimaGn ? { c: R, t: 'No vender prima: gamma negativa' + (nvTxt ? ' (' + nvTxt + ')' : '') + ', precio ' + fv2(Math.round(Math.abs(dz))) + ' pts abajo del Zero Gamma' + (vixN ? ' · ' + volName + ' ' + vixN.toFixed(1) : '') + ' · favorece bear call arriba del techo o put debit · nivel de NO tocar (banda 2×) ' + fv2(Math.round(band2.lo)) + ' – ' + fv2(Math.round(band2.hi)) }
@@ -2005,7 +2054,7 @@ class Component extends DCLogic {
               : { label: 'RÉGIMEN GAMMA', ic: '◐', pill: gFuture ? 'FUTURO' : gOld ? 'VENCIDO' : tendencia ? 'TENDENCIA' : enLim ? 'LÍMITE' : gpos ? (intens === 'fuerte +' ? 'RANGO FUERTE' : 'RANGO') : gneg ? (intens === 'fuerte −' ? 'TENDENCIA FUERTE' : 'AMPLIFICA') : 'LÍMITE', pillCol: gpos ? '#5FD4A0' : gneg ? '#F07F74' : '#93A9A9', value: gpos ? 'Gamma +' : gneg ? 'Gamma −' : 'En el límite', color: gpos ? '#5FD4A0' : gneg ? '#F07F74' : '#D3DCDA',
             note: '• Zero Gamma ' + fv2(lr.zg) + ' · Distancia ' + (dz >= 0 ? '+' : '−') + (Math.round(Math.abs(dz) * 10) / 10).toFixed(1) + (intens ? ' · Intensidad ' + nvTxt : '')
               + '\n• Canal ' + fv2(lr.pwv || lr.mnv || lr.mn) + ' – ' + fv2(lr.cwv || lr.mpv || lr.mp) + (gneg ? ' · NO tocar ' + fv2(Math.round(band2.lo)) + '–' + fv2(Math.round(band2.hi)) : '')
-              + '\n• ' + (lr.gt ? 'Lectura ' + fmtET(toMin(lr.gt)) + ' ET' + (gFuture ? ' ⚠ aún no vigente (posterior a la lectura actual)' : gOld ? ' ⚠ vencida (hace ' + ageG + ' min)' : gAmb ? ' (hace ' + ageG + ' min)' : '') : 'Estimado'),
+              + '\n• ' + (lr.gt ? 'Lectura ' + fmtET(toMin(lr.gt)) + ' ET' + (gFuture ? ' ⚠ aún no vigente (posterior a la lectura actual)' : gOld ? ' ⚠ vencida (hace ' + Math.round(ageG) + ' min)' : gAmb ? ' (hace ' + Math.round(ageG) + ' min)' : '') : 'Estimado'),
             hasDetail: true,
             detail: (intens ? '(' + intens + ') · rango 15m típico ~' + (intens === 'fuerte +' ? 15 : intens === 'fuerte −' ? 22 : 15) + ' pts (auditoría acumulada al 24-nov, 14 días: γ+ 15.4 · límite 14.8 · γ− 22.4)\n' : '')
               + '• Canal = majors por volumen, se mueven con el precio.'
@@ -2039,11 +2088,23 @@ class Component extends DCLogic {
                 note: pinEstado === 'futuro'
                   ? ('Perfil γ con timestamp posterior a la lectura actual (' + fmtET(toMin(lr.gt)) + ' ET): valor oculto hasta que ese perfil sea vigente')
                   : 'Sin cadena ni perfil γ vigente con qué estimar el PIN: valor oculto, sin candidato que mostrar' }
-            : { label: (pinOn ? 'PIN DE CIERRE' : 'PIN · IMÁN') + (pinEstado === 'historico' ? ' · HISTÓRICO' : ''), ic: '◎', pill: 'CERTEZA ' + PN.cert, pillCol: certCol, value: PN.pinRange ? (fv2(PN.pinRange[0]) + ' – ' + fv2(PN.pinRange[1])) : fv2(PN.prim), sub: (PN.pinRange ? 'VIX > 30: se muestra como rango ±' + Math.round((PN.pinRange[1] - PN.pinRange[0]) / 2) : PN.alt ? 'alterno ' + fv2(PN.alt) : ''), color: '#E6B655', spark: sessionPinSpark(tk),
+            // P0 (9-dic, hallazgo del socio #3 (segundo mensaje) -- "que el PIN basado en OI
+            // quede inequívocamente diferenciado del PIN basado en Gamma"): antes la única
+            // diferencia era la nota desplegable (18.3) -- el label/pill, lo único visible sin
+            // abrir el detalle, era idéntico en ambos modos. Se agrega un marcador visible,
+            // igual de inmediato que el ya existente ' · HISTÓRICO', para que la etiqueta misma
+            // (no solo el texto largo) distinga el origen de un vistazo.
+            : { label: (pinOn ? 'PIN DE CIERRE' : 'PIN · IMÁN') + (pinEstado === 'historico' ? ' · HISTÓRICO' : '') + (noG ? ' · POR OI' : ''), ic: '◎', pill: noG ? 'POR OI · ' + PN.cert : 'CERTEZA ' + PN.cert, pillCol: noG ? '#93A9A9' : certCol, value: PN.pinRange ? (fv2(PN.pinRange[0]) + ' – ' + fv2(PN.pinRange[1])) : fv2(PN.prim), sub: (PN.pinRange ? 'VIX > 30: se muestra como rango ±' + Math.round((PN.pinRange[1] - PN.pinRange[0]) / 2) : PN.alt ? 'alterno ' + fv2(PN.alt) : ''), color: '#E6B655', spark: sessionPinSpark(tk),
             note: ((PN.gR || PN.gP) && PN.cp ? '• Canal por volumen ' + fv2(Math.round(PN.cn)) + ' – ' + fv2(Math.round(PN.cp)) : '• Zona ' + fv2(Math.round(PN.z0)) + ' – ' + fv2(Math.round(PN.z1)) + (lr.iman ? ' · imán ' + fv2(lr.iman) : '') + ' · max pain ' + fv2(PN.mpV))
               + '\n• Ancla ' + fv2(PN.anc[0]) + ' (mayor OI, ' + fv2(PN.anc[1] + PN.anc[2]) + ') · error vs. precio en vivo ' + fv2(PN.errLive) + ' pts' + (vixN > 30 ? ' · VIX > 30: certeza BAJA' : '')
               + (lr.pinmov ? '\n⚠ ' + lr.pinmov : '')
-              + (pinEstado === 'historico' ? '\n⚠ Perfil γ vencido hace ' + ageG + ' min (origen ' + pinOrigenTxt + '): nivel de referencia histórica, no recomendación vigente' : '')
+              + (pinEstado === 'historico' ? '\n⚠ Perfil γ vencido hace ' + Math.round(ageG) + ' min (origen ' + pinOrigenTxt + '): nivel de referencia histórica, no recomendación vigente' : '')
+              // P0 (9-dic, hallazgo del socio #4 -- "si PIN usa OI como respaldo independiente,
+              // identifica explícitamente metodología, procedencia y limitaciones"): PIN sigue
+              // vigente sin perfil γ (`noG`) vía majors por Open Interest -- antes esto no se
+              // distinguía del caso normal (con perfil γ), dejando implícito que la zona/ancla
+              // venían de volumen γ cuando en realidad vienen de OI de apertura.
+              + (noG ? '\n⚠ Sin perfil γ vigente (Classic en abstención): zona, canal y ancla calculados con Open Interest de apertura, no con volumen γ/Zero Gamma · limitación: no refleja flujo intradía, solo el OI con el que abrió la sesión' : '')
               + (() => { const s = sessionPinTxt(tk); return s ? '\n• ' + s : ''; })(),
             hasDetail: true,
             detail: ((PN.gR || PN.gP) && PN.cp ? '(3–4 nov: precio dentro 96–98% del día)\n' : '') + '• Ancla: tiene el mayor OI de la zona.\n• ' + (
@@ -2057,6 +2118,11 @@ class Component extends DCLogic {
                 : PN.reglaActiva === 'gMid' ? 'Gamma + débil (' + fv2(Math.round(PN.nvG)) + '): regla major − con certeza baja; alterno = major + (' + fv2(Math.round(PN.cp)) + ')'
                 : PN.reglaActiva === 'gR' ? 'Regla: PIN = major − por volumen (' + fv2(Math.round(PN.cn * 10) / 10) + '); se mueve con el precio'
                 : gneg ? 'Gamma negativa: PIN poco confiable' + (lr.mnv ? ' · nodo − ' + fv2(lr.mnv) : '')
+                // P0 (9-dic): esta rama citaba `lr.zg` (Zero Gamma) asumiendo que siempre existe
+                // un perfil γ -- con `noG` (SPX sin perfil γ, Classic en abstención) `lr.zg` es
+                // `null` y el texto habría mostrado "Zero Gamma (null)". Rama explícita primero:
+                // metodología real (OI), sin citar un Zero Gamma que no existe en este modo.
+                : noG ? 'Metodología de respaldo: majors por Open Interest de apertura (' + fv2(lr.mpv) + ' / ' + fv2(lr.mnv) + '), sin perfil γ ni Zero Gamma vigente · procedencia: OI acumulado a la apertura, no volumen intradía · limitación: no hay nivel de ruptura γ que citar mientras dure la abstención'
                 : 'Se rompe si 15m cierra abajo del Zero Gamma (' + fv2(lr.zg) + ')' + ((lr.pwv || lr.mnv) ? ' → ' + fv2(lr.pwv || lr.mnv) : '')
               ) },
           // P2 (4-dic, auditoría, hallazgo #7): la nota de TOP10 acumulaba 5 líneas siempre
@@ -2162,7 +2228,7 @@ class Component extends DCLogic {
             // como si fueran accionables aunque el perfil γ llevara >50 min vencido -- insumo
             // indispensable para muros/alas ausente. Abstención efectiva, no solo la píldora
             // "VENCIDO" en Régimen Gamma: aquí es donde se muestran números operativos.
-            out = [['Perfil γ vencido', 0, 'Perfil γ sin lectura hace ' + ageG + ' min (vencido, última ' + fmtET(toMin(lr.gt)) + ' ET): insumo indispensable para muros y alas ausente · sin créditos ni strikes como recomendación vigente', 'Gestión de lo ya abierto, fuera de este panel']];
+            out = [['Perfil γ vencido', 0, 'Perfil γ sin lectura hace ' + Math.round(ageG) + ' min (vencido, última ' + fmtET(toMin(lr.gt)) + ' ET): insumo indispensable para muros y alas ausente · sin créditos ni strikes como recomendación vigente', 'Gestión de lo ya abierto, fuera de este panel']];
           } else if (!gPresente) {
             // P0 (4-dic, cuarta auditoría, causa raíz exacta de este hallazgo): perfil γ
             // completamente ausente (nunca llegó `lr.gt`) -- distinto de vencido o futuro, pero
@@ -2191,7 +2257,14 @@ class Component extends DCLogic {
         // rama SÍ lo mostraba cuando PN era nulo, justo el caso "no disponible" que el mapa debe
         // ocultar igual que la tarjeta. Histórico => tooltip rotula el origen real (`pinOrigenTxt`).
         pinOculto ? null : { v: PN.valorCanonico, c: '#F2EFE8', s: 'solid', t: (pinEstado === 'historico' ? 'PIN histórico (origen ' + pinOrigenTxt + ') ' : (pinOn ? 'PIN cierre ' : (toMin(lr.t) < 780 ? 'Imán ' : 'PIN '))) + fv2(PN.valorCanonico) + ' · certeza ' + PN.cert },
-        { v: lr.zg, c: LC.zg, s: 'none', t: 'Zero Gamma ' + fv2(lr.zg) },
+        // P0 (9-dic, hallazgo del socio #3 -- auditoría "ningún cálculo combine información
+        // posterior a su instante de evaluación"): única excepción encontrada al patrón ya
+        // acreditado de esta misma lista (cwv/pwv de la línea siguiente sí llevan guarda null).
+        // Con Classic en abstención, `lr.zg` ahora es `null` legítimamente (antes casi nunca lo
+        // era, siempre había algo horneado) -- sin esta guarda explícita, el filtro de rango de
+        // más abajo (`q.v >= lo && q.v <= hi`) solo lo descartaba por la coerción accidental de
+        // `null` a `0`, nunca por diseño. Se corrige para no depender de esa coincidencia.
+        lr.zg != null ? { v: lr.zg, c: LC.zg, s: 'none', t: 'Zero Gamma ' + fv2(lr.zg) } : null,
         (lr.cwv || lr.mpv) ? { v: lr.cwv || lr.mpv, c: '#5FD4A0', s: 'none', t: 'Call wall ' + fv2(lr.cwv || lr.mpv) } : null,
         (lr.pwv || lr.mnv) ? { v: lr.pwv || lr.mnv, c: '#F07F74', s: 'none', t: 'Put wall ' + fv2(lr.pwv || lr.mnv) } : null,
         { v: prevClose, c: LC.am, s: 'dot', t: 'Cierre ant. ' + fv2(prevClose) },
@@ -2336,7 +2409,7 @@ class Component extends DCLogic {
       ? { txt: (nowMin < 510 ? 'Pre-market' : (cerradoHoy == null ? 'Estado no determinado' : cerradoHoy ? 'Cierre' : 'En vivo')) + ' · lectura ' + fmtET(nowMin) + ' ET', chip: 'display: flex; align-items: center; gap: 8px; border: 1px solid #1F4D47; background: #0F2421; color: #5FD4C4; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 500', dot: 'width: 7px; height: 7px; border-radius: 50%; background: #5FD4A0' }
       : { txt: 'Sin datos de hoy · recolector apagado', chip: 'display: flex; align-items: center; gap: 8px; border: 1px solid #5A2A26; background: #351A18; color: #F07F74; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 500', dot: 'width: 7px; height: 7px; border-radius: 50%; background: #F07F74' };
     const nxt = lr ? nowMin + 15 : 0;
-    const readTxt = (lr && lr.auto ? 'Cadena Schwab cada minuto' + (lr.gt ? ' · perfil γ ' + fmtET(toMin(lr.gt)) + ' ET' + (gFuture ? ' ⚠ aún no vigente' : gOld ? ' ⚠ vencido (hace ' + ageG + ' min)' : gAmb ? ' (hace ' + ageG + ' min)' : '') : '') + ((() => { try { const p_ = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date()); const g_ = t => p_.find(x => x.type === t).value; const rm = +g_('hour') * 60 + +g_('minute'), hoy = g_('year') + '-' + g_('month') + '-' + g_('day'), ag = rm - toMin(lr.t); return (LIVE.date === hoy && rm >= 510 && rm <= 900 && ag > 10) ? ' · ⚠ Schwab sin datos hace ' + ag + ' min' : ''; } catch (e) { return ''; } })()) : lr ? (cerradoHoy == null ? 'Cierre no acreditado para hoy · no se asume sesión cerrada ni abierta' : cerradoHoy ? 'Sesión cerrada' : 'Próxima lectura ~' + fmtET(nxt) + ' ET') : 'Los paneles de abajo son un ejemplo, no el mercado de hoy');
+    const readTxt = (lr && lr.auto ? 'Cadena Schwab cada minuto' + (lr.gt ? ' · perfil γ ' + fmtET(toMin(lr.gt)) + ' ET' + (gFuture ? ' ⚠ aún no vigente' : gOld ? ' ⚠ vencido (hace ' + Math.round(ageG) + ' min)' : gAmb ? ' (hace ' + Math.round(ageG) + ' min)' : '') : '') + ((() => { try { const p_ = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date()); const g_ = t => p_.find(x => x.type === t).value; const rm = +g_('hour') * 60 + +g_('minute'), hoy = g_('year') + '-' + g_('month') + '-' + g_('day'), ag = rm - toMin(lr.t); return (LIVE.date === hoy && rm >= 510 && rm <= 900 && ag > 10) ? ' · ⚠ Schwab sin datos hace ' + ag + ' min' : ''; } catch (e) { return ''; } })()) : lr ? (cerradoHoy == null ? 'Cierre no acreditado para hoy · no se asume sesión cerrada ni abierta' : cerradoHoy ? 'Sesión cerrada' : 'Próxima lectura ~' + fmtET(nxt) + ' ET') : 'Los paneles de abajo son un ejemplo, no el mercado de hoy');
     const GEXS = {
       SPX: {7450:-240,7460:-57,7470:-31,7480:-40,7490:-241,7500:-729,7510:-78,7520:-110,7530:-62,7540:-152,7550:-514,7560:-93,7570:-316,7580:-138,7590:-272,7600:-1156,7610:-183,7620:-263,7630:-88,7640:-142,7650:-374,7660:54,7670:-4,7680:-36,7690:-7,7700:-161,7710:-9,7720:9},
       SPY: {743:-4.2,744:-7.0,745:-36.1,746:-18.0,747:-7.5,748:-7.8,749:-5.4,750:-123.5,751:-12.9,752:-14.0,753:-22.8,754:-32.9,755:-100.7,756:-36.1,757:-107.6,758:-28.2,759:-61.0,760:-169.4,761:-8.5,762:-11.4,763:-19.0,764:-22.4,765:-97.8,766:-4.0,767:13.5,768:0.5,769:8.1,770:13.9},
