@@ -21,10 +21,13 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
-    from calendario import cierre_cdmx
-except ImportError:                         # sin calendario.py: sesión completa, como antes
+    from calendario import cierre_cdmx, es_habil
+except ImportError:                         # sin calendario.py: sesión completa, sin feriados, como antes
     def cierre_cdmx(fecha):
         return 15 * 60
+
+    def es_habil(fecha_iso, weekday):
+        return weekday < 5
 
 DIR = Path(os.environ.get("USERPROFILE", str(Path.home()))) / ".katapunta"
 SCHWAB = DIR / "schwab.json"

@@ -347,10 +347,12 @@ def vence():
     Fix: `fin` se fija siempre al cierre real del día de calendario en que
     arranca el proceso (vía cierre_cdmx, que ya respeta sesiones reducidas
     como Nochebuena), totalmente separado de qué vencimiento 0DTE seguir.
-    Validado de forma aislada (sin Schwab/GitHub) en 5 escenarios: arranque
+    Validado de forma aislada (sin Schwab/GitHub) en 6 escenarios: arranque
     normal, reinicio posterior al cierre (el caso real), sesión reducida,
-    reinicio posterior a un cierre reducido, y cambio de fecha con fin de
-    semana de por medio -- ver /tmp/test_vence_fix.py de esa sesión.
+    reinicio posterior a un cierre reducido, cambio de fecha con fin de
+    semana de por medio, y reinicio justo antes de un feriado (Nochebuena
+    -> salta el 25-dic, Navidad, en vez de seleccionarlo) -- ver
+    /tmp/test_vence_fix.py de esa sesión.
     """
     import datetime as dt
     t = R.now()
@@ -358,7 +360,7 @@ def vence():
     cierre_min = R.cierre_cdmx(hoy.isoformat()) + 1   # mismo margen de +1 min que ya usa flightdeck_recolector.py
     fin = dt.datetime.combine(hoy, dt.time(hour=cierre_min // 60, minute=cierre_min % 60), tzinfo=R.MX)
     d = hoy + dt.timedelta(days=1 if t.hour * 60 + t.minute >= cierre_min or t.weekday() >= 5 else 0)
-    while d.weekday() >= 5:
+    while not R.es_habil(d.isoformat(), d.weekday()):   # fin de semana O feriado (9-dic: antes solo fin de semana)
         d += dt.timedelta(days=1)
     return d.isoformat(), fin
 
