@@ -922,7 +922,7 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
   }
   // Resumen de evolución de sesión para PIN (primario) -- acumulado local, ver nota arriba.
   // No se muestra si hay menos de 2 lecturas DISTINTAS (no agrega nada ver "7220 → 7220").
-  function sessionPinTxt(tk) {
+  window.sessionPinTxt = function sessionPinTxt(tk) {
     try {
       const h = window.SESSION_HIST && window.SESSION_HIST[tk] && window.SESSION_HIST[tk].pin;
       if (!h || h.length < 2) return '';
@@ -933,7 +933,7 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
     } catch (e) { return ''; }
   }
   // Resumen de evolución de sesión para TOP10 (peso ponderado) -- mismo origen que arriba.
-  function sessionTop10Txt(tk) {
+  window.sessionTop10Txt = function sessionTop10Txt(tk) {
     try {
       const h = window.SESSION_HIST && window.SESSION_HIST[tk] && window.SESSION_HIST[tk].top10;
       if (!h || h.length < 2) return '';
