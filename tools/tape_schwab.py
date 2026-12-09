@@ -333,13 +333,32 @@ def validar():
 
 
 def vence():
-    """Vencimiento a seguir: hoy hasta las 15:00 CDMX; después, el siguiente día hábil (sesión nocturna de Cboe)."""
+    """Vencimiento a seguir: hoy hasta el cierre real (15:01 CDMX normal, 12:01 CDMX en día de
+    cierre anticipado); después, el siguiente día hábil Y NO FERIADO (sesión nocturna de Cboe).
+
+    P0 (9-dic, GO socio -- "corrección definitiva del cierre de Tape"): antes no conocía
+    feriados (un feriado entre semana se trataba como día hábil normal, el Tape seguía
+    esperando el corte de las 15:01 CDMX ese día aunque el mercado nunca abriera) ni cierres
+    anticipados (siempre esperaba hasta las 15:01 CDMX, aunque el mercado cerrara a las 12:00/
+    13:00 CDMX esos días -- el Tape seguía "vivo", registrando actividad, horas después del
+    cierre real). Se reutilizan HOLI/EARLY de salud.py -- mismas listas ya acreditadas y en
+    producción, sin duplicar ni inventar una fuente nueva -- aplicando a CDMX el mismo criterio
+    que salud.py ya usa para ET (CDMX = ET − 1h, mismo close_time real).
+    """
     import datetime as dt
+    import salud as S
     t = R.now()
-    d = t.date() + dt.timedelta(days=1 if t.hour * 60 + t.minute >= 901 or t.weekday() >= 5 else 0)
-    while d.weekday() >= 5:
+    d = t.date()
+    avanzar = t.weekday() >= 5 or d.isoformat() in S.HOLI
+    if not avanzar:
+        cierre_hoy_min = (12 * 60 + 1) if d.isoformat() in S.EARLY else (15 * 60 + 1)
+        avanzar = t.hour * 60 + t.minute >= cierre_hoy_min
+    d = d + dt.timedelta(days=1 if avanzar else 0)
+    while d.weekday() >= 5 or d.isoformat() in S.HOLI:
         d += dt.timedelta(days=1)
-    return d.isoformat(), dt.datetime.fromisoformat(d.isoformat()).replace(hour=15, minute=1, tzinfo=R.MX)
+    cierre_min = (12 * 60 + 1) if d.isoformat() in S.EARLY else (15 * 60 + 1)
+    h, mi = divmod(cierre_min, 60)
+    return d.isoformat(), dt.datetime.fromisoformat(d.isoformat()).replace(hour=h, minute=mi, tzinfo=R.MX)
 
 
 def leer_spx(sp, msg):
