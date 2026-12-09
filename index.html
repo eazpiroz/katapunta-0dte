@@ -79,7 +79,7 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 <div id="app"><div style="color:#93A9A9;background:#0B1617;font-family:Poppins,system-ui,sans-serif;padding:24px;min-height:100vh">Cargando lectura…</div></div>
 <template id="tpl">
 <div style="background: transparent; color: #F2EFE8; font-family: 'Poppins', system-ui, sans-serif; min-height: 100vh; padding: 16px 20px 40px; box-sizing: border-box">
-<div style="max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px">
+<div style="max-width: 1680px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px">
 <a class="kp-back" href="https://www.katapunta.com/" aria-label="Volver al Centro de mando de LiberTrade Capital">← Centro de mando</a>
 
 <header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 24px; padding-bottom: 12px; border-bottom: 1px solid #1E3739">
@@ -797,7 +797,13 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
   }
   window.__gsCargar = gsCargar;
   setInterval(gsCargar, GS_POLL_MS);
-  setInterval(() => { gsRevalidarPorTiempo(window.STATE_CARD, Date.now()); paint(); }, 5000);
+  // P1 (9-dic, cambio de dirección del socio): este repintado completo corría cada 5s solo
+  // para revalidar la vigencia por tiempo de Gexbot State (gsRevalidarPorTiempo, lógica de
+  // 00/Codex, sin tocar) -- pero `paint()` reconstruye todo el DOM, así que cualquier
+  // interacción en curso (un "Metodología y detalle" abierto, foco de teclado, selección de
+  // texto) se perdía cada 5 segundos. Se mantiene la misma revalidación, solo mucho menos
+  // seguido -- 5s no aporta nada frente a vigencias medidas en minutos.
+  setInterval(() => { gsRevalidarPorTiempo(window.STATE_CARD, Date.now()); paint(); }, 20000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { gsRevalidarPorTiempo(window.STATE_CARD, Date.now()); paint(); } });
   function gsFv(x) { return (typeof x === 'number') ? x.toLocaleString('en-US', { maximumFractionDigits: x > 1000 ? 0 : 2 }) : null; }
   function gsStateCardParaTemplate() {
@@ -854,9 +860,20 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
       const vals = comp.renderVals();
       if (!vals) return paintUnavailable('Lectura incompleta. Sin niveles acreditados. Reintentando automáticamente.');
       const sc = Object.assign({}, vals, { stateCard: gsStateCardParaTemplate() });
+      // P1 (9-dic, cambio de dirección del socio, "evitar que el refresco automático destruya
+      // las interacciones del usuario"): cada paint() reconstruye TODO el DOM desde cero
+      // (replaceChildren) -- un <details>·"Metodología y detalle" que el usuario dejó abierto
+      // se cerraba solo en el siguiente repintado (confirmado: persistía incluso ya reducido el
+      // intervalo a 20s, ver más abajo). El estado del selector OI/Volumen/GEX sí sobrevive
+      // porque vive en comp.state, pero <details> es DOM nativo sin esa protección. El orden y
+      // la cantidad de estos paneles no cambian de un repintado a otro (misma lista de
+      // tarjetas), así que se guarda cuál estaba abierto por posición antes de reconstruir, y
+      // se reaplica después -- sin tocar renderVals() ni el estado del componente.
+      const openDetails = [...mount.querySelectorAll('details')].map(d => d.open);
       const fragment = document.createDocumentFragment();
       render(tpl.content, sc, fragment);
       mount.replaceChildren(fragment);
+      mount.querySelectorAll('details').forEach((d, i) => { if (openDetails[i]) d.open = true; });
     } catch (error) {
       console.error(error);
       paintUnavailable('Lectura no disponible. Reintentando automáticamente.');
@@ -867,12 +884,45 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
   const TAPE_URLS = ['https://api.github.com/repos/eazpiroz/katapunta-0dte/contents/tape.json?ref=live', 'https://raw.githubusercontent.com/eazpiroz/katapunta-0dte/live/tape.json'];
   const AUTO_URLS = ['https://api.github.com/repos/eazpiroz/katapunta-0dte/contents/auto.json?ref=live', 'https://raw.githubusercontent.com/eazpiroz/katapunta-0dte/live/auto.json'];
   const todayMX = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
+  // 9-dic (P0, cambio de dirección del socio): calendario macro estático de decisiones FOMC.
+  // Fuente: federalreserve.gov/monetarypolicy/fomccalendars.htm (consultado 9-dic-2026, día de
+  // la decisión de diciembre). Fechas públicas, conocidas con meses de anticipación -- mismo
+  // principio que tools/calendario.py (medias sesiones NYSE): sin consulta a proveedor, sin
+  // costo adicional. Autoridad INTERINA mientras el recolector no publique day.agenda propio;
+  // si algún día lo hace, ese dato real siempre gana (ver abajo, nunca se sobreescribe).
+  const FOMC_CALENDAR = {
+    '2026-01-28': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 27-28 ene · comunicado 2:00 PM ET · sin proyecciones (SEP)' },
+    '2026-03-18': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 17-18 mar · comunicado 2:00 PM ET · con proyecciones (SEP) y conferencia' },
+    '2026-04-29': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 28-29 abr · comunicado 2:00 PM ET · sin proyecciones (SEP)' },
+    '2026-06-17': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 16-17 jun · comunicado 2:00 PM ET · con proyecciones (SEP) y conferencia' },
+    '2026-07-29': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 28-29 jul · comunicado 2:00 PM ET · sin proyecciones (SEP)' },
+    '2026-09-16': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 15-16 sep · comunicado 2:00 PM ET · con proyecciones (SEP) y conferencia' },
+    '2026-10-28': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 27-28 oct · comunicado 2:00 PM ET · sin proyecciones (SEP)' },
+    '2026-12-09': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 8-9 dic · comunicado 2:00 PM ET · con proyecciones (SEP) y conferencia de Powell 2:30 PM ET' }
+  };
   function merge() {
     if (!DATA) return null;
     const d = JSON.parse(JSON.stringify(DATA));
     if (TAPE) d.tape = TAPE;
+    // Se aplica SIEMPRE (incluso si AUTO está caído/viejo) -- "sin fuente" de datos de mercado
+    // no debe confundirse con "sin eventos macro hoy": el calendario FOMC no depende del
+    // recolector para ser verdad.
+    const fomcHoy = FOMC_CALENDAR[todayMX()];
+    if (fomcHoy) {
+      const offCDMX = (() => { try { const now = new Date(); const m = tz => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(now).map(x => [x.type, x.value])); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) / 60000; }; return Math.round(m('America/New_York') - m('America/Mexico_City')); } catch (e) { return 60; } })();
+      d.day = Object.assign({}, d.day || {}, { agenda: [[fomcHoy.etMin - offCDMX, fomcHoy.name, fomcHoy.detail]] });
+    }
     const a = AUTO;
-    if (!a || a.date !== todayMX()) return d;
+    if (!a || a.date !== todayMX()) {
+      // P0 (9-dic, cambio de dirección del socio): antes, si AUTO (rama live, siempre fresco
+      // hoy) fallaba pero data.json (subida aparte a GoDaddy) traía `on:true` de un día
+      // anterior, el tablero podía mostrarlo como si fuera la sesión de hoy -- un fallback
+      // silencioso con datos de ayer. Nunca se confía en `on`/`date` de data.json por sí solos:
+      // sin AUTO fresco para hoy, se fuerza `on=false` para caer honestamente al estado "sin
+      // datos de hoy" (ver `offl`/`status` en renderVals) en vez de aparentar sesión en vivo.
+      if (d.date !== todayMX()) d.on = false;
+      return d;
+    }
     d.on = true;
     // P0 (4-dic, auditoría, hallazgo #2): `d.date` nunca se actualizaba a `a.date` aunque la
     // comparación de arriba ya confirmó que son el mismo día -- quedaba con el valor de DATA
@@ -1288,8 +1338,18 @@ class Component extends DCLogic {
       // demo, con un margen fijo pequeño (4%) para que la última vela no quede pegada al borde
       // -- nunca reserva espacio para velas que todavía no existen.
       const liveMargin = 0.04;
-      const W = cfg.live ? (1000 * (1 - liveMargin)) / Math.max(n, 1) : 800 / n, bw = Math.max(W * 0.62, 1);
-      const xp = i => cfg.live ? (i + 0.5) / Math.max(n, 1) * (100 * (1 - liveMargin)) : (i + 0.5) / n * 80;
+      // P1 (9-dic, cambio de dirección del socio, "ancho desproporcionado de las velas"):
+      // el fix del 4-dic (ver comentario arriba) dividía el ancho entre `n` velas reales para
+      // no dejar hueco vacío a mitad de sesión -- correcto una vez hay, digamos, una hora de
+      // datos. Pero a la apertura, con n=3-4 velas de 5 min, cada una se estiraba para llenar
+      // TODO el ancho del gráfico (evidencia visual: velas de ~170px, el propio reclamo del
+      // socio). Se agrega un piso de 24 slots (2h de velas de 5 min, aprox. hasta las 11:30 ET)
+      // -- por debajo de ese piso las velas tienen un ancho razonable y se deja espacio en
+      // blanco a la derecha (normal al abrir, no un bug); por encima, el comportamiento es
+      // idéntico al del 4-dic (se ajusta a `n`, sin hueco a media sesión).
+      const liveSlots = Math.max(n, 24);
+      const W = cfg.live ? (1000 * (1 - liveMargin)) / liveSlots : 800 / n, bw = Math.max(W * 0.62, 1);
+      const xp = i => cfg.live ? (i + 0.5) / liveSlots * (100 * (1 - liveMargin)) : (i + 0.5) / n * 80;
       let wu = '', wd = '', bu = '', bd = '', vw = '', pv = 0, vv = 0;
       for (let i = 0; i < n; i++) {
         const x = (i + 0.5) * W;
