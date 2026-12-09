@@ -17,14 +17,26 @@ Solo Python 3.9+, sin librerías externas.
 """
 import base64, datetime as dt, getpass, json, math, os, sys, time, traceback
 import urllib.error, urllib.parse, urllib.request, webbrowser
+import http.client
+from schwab_capture import capture_priority, chain_quality, append as append_capture
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
-    from calendario import cierre_cdmx
+    from calendario import cierre_cdmx, media_sesion
 except ImportError:                         # sin calendario.py: sesión completa, como antes
     def cierre_cdmx(fecha):
         return 15 * 60
+
+    def media_sesion(fecha):
+        return False
+
+# 9-dic (GO socio, integración recolector integral -- TOP10 histórico/Estructuras,
+# conservando íntegro el puente R2/GEX de 00): candado de una sola vía +
+# reloj efectivo real para "abiertas/cerradas/cierre_no_determinado". Reutiliza
+# calendario.py (ya en producción, fuente única de medias sesiones) en vez de
+# mantener una segunda lista de cierres anticipados divergente.
+import estructuras_cierre as EC
 
 DIR = Path(os.environ.get("USERPROFILE", str(Path.home()))) / ".katapunta"
 SCHWAB = DIR / "schwab.json"
@@ -118,6 +130,10 @@ def sget(c, path, **params):
                 return json.loads(r.read())
         except urllib.error.HTTPError as e:
             if (e.code < 500 and e.code != 429) or i == len(REINTENTOS):   # 4xx no se reintenta
+                raise
+        except (http.client.IncompleteRead, urllib.error.URLError, TimeoutError,
+                ConnectionError, json.JSONDecodeError, UnicodeDecodeError):
+            if i == len(REINTENTOS):
                 raise
 
 
@@ -344,11 +360,59 @@ def bs(S, K, T, iv, side):
     return delta, pd / (S * sq), -pd * d2 / iv, pd * d2 / (2 * T)
 
 
+def export_spx_quotes(chain_response, today, received):
+    """Export an isolated snapshot of broker-timestamped SPXW quotes."""
+    from math import isfinite
+
+    append_capture(HIST / f"spx-chain-quality-{today}.jsonl", chain_quality(chain_response, today, received))
+    if chain_response.get("isDelayed") is not False:
+        return
+    quotes = {}
+    last_expiry = dt.date.fromisoformat(today) + dt.timedelta(days=1)
+    for right, key in (("C", "callExpDateMap"), ("P", "putExpDateMap")):
+        for expiry_key, strikes in chain_response.get(key, {}).items():
+            expiry = expiry_key.split(":")[0]
+            if not today <= expiry <= last_expiry.isoformat():
+                continue
+            for contracts in strikes.values():
+                for option in contracts:
+                    symbol = option.get("symbol", "").strip()
+                    if symbol.split(" ", 1)[0] != "SPXW":
+                        continue
+                    try:
+                        bid, ask, strike = (float(option[k]) for k in ("bid", "ask", "strikePrice"))
+                        quoted = dt.datetime.fromtimestamp(
+                            option["quoteTimeInLong"] / 1000, tz=dt.timezone.utc
+                        )
+                    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+                        continue
+                    age = (received - quoted).total_seconds()
+                    if not (all(map(isfinite, (bid, ask, strike))) and
+                            0 <= bid <= ask and ask > 0 and strike > 0 and -5 <= age <= 60):
+                        continue
+                    contract = (expiry, right, strike)
+                    previous = quotes.get(contract)
+                    if previous is None or quoted > dt.datetime.fromisoformat(previous["asof"]):
+                        quotes[contract] = dict(symbol=symbol, expiry=expiry, right=right,
+                                                strike=strike, bid=bid, ask=ask,
+                                                asof=quoted.isoformat())
+    if quotes:
+        payload = dict(available_at=received.isoformat(), source="schwab_chain",
+                       option_quotes=list(quotes.values()))
+        with (HIST / f"spx-option-quotes-{today}.jsonl").open("a", encoding="utf-8") as dest:
+            dest.write(json.dumps(payload, allow_nan=False) + "\n")
+
+
 def chain(c, sym, S, today, tk):
     """Devuelve (m0, contratos): m0 = cadena 0DTE por strike {k: {"c": o, "p": o}} y la lista de contratos de hasta NDAYS días."""
     hasta = (dt.date.fromisoformat(today) + dt.timedelta(days=NDAYS)).isoformat()
     j = sget(c, "/chains", symbol=sym, contractType="ALL", strikeCount=80 if tk == "SPX" else 40,
              includeUnderlyingQuote="true", fromDate=today, toDate=hasta)
+    if tk == "SPX":
+        try:
+            export_spx_quotes(j, today, dt.datetime.now(dt.timezone.utc))
+        except Exception as exc:
+            print("  exportacion de cotizaciones SPX:", type(exc).__name__)
     m0, out = {}, []
     t_now = now()
     for side, key in (("c", "callExpDateMap"), ("p", "putExpDateMap")):
@@ -759,7 +823,7 @@ def top10(q):
         if not last or not base:
             continue
         pct = (last / base - 1) * 100
-        rows.append([sym.replace("/", "."), round(pct, 2)])
+        rows.append([sym.replace("/", "."), round(pct, 2), w])  # 9-dic: peso agregado, compatible hacia atras
         sw += w; swp += w * pct
     if not rows:
         return None
@@ -769,15 +833,113 @@ def top10(q):
     return {"w": round(wp, 2), "up": up, "n": len(rows), "sem": sem, "s": rows}
 
 
+T10_HIST_MAXPTS = 80  # ~1 sesión RTH completa a 5 min/punto (510-900 -> 78 puntos); evita crecimiento ilimitado
+
+
+def _t10_hist_rebuild_from_jsonl(today):
+    """Al arrancar (o cambiar de dia) reconstruye la serie de 5 min a partir del historial local
+    por minuto ya existente (HIST/{today}.jsonl) -- no es una llamada nueva a ningun proveedor,
+    solo relee un archivo que el propio recolector ya escribe cada ciclo. Conserva asi el
+    requisito de no perder cobertura tras un reinicio a media sesion."""
+    out_pts = []
+    try:
+        last_i = None
+        for ln in (HIST / f"{today}.jsonl").read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(ln)
+                t10 = (row.get("SPX") or {}).get("t10")
+                ts = row.get("ts")
+                if not t10 or not ts or t10.get("w") is None:
+                    continue
+                hh, mm = ts.split(":")[0:2]
+                tmin = int(hh) * 60 + int(mm)
+                if tmin < 510:
+                    continue
+                i = (tmin - 510) // 5
+                if i == last_i:
+                    continue  # un punto por bucket de 5 min (el ultimo que caiga en el)
+                out_pts.append({"i": i, "t": f"{int(hh)}:{mm}", "w": t10["w"], "up": t10.get("up"), "n": t10.get("n")})
+                last_i = i
+            except Exception:
+                continue
+    except FileNotFoundError:
+        pass
+    return out_pts[-T10_HIST_MAXPTS:]
+
+
+def t10_hist_update(state, today, t, t10):
+    """Serie incremental de TOP10 cada 5 min, sincronizada con el mismo indice de bucket
+    (i = (minutos_desde_510)//5) que usa el resto de los graficos intradia de index.html.
+    No agrega ningun GET: reutiliza el t10 ya calculado este mismo ciclo con los /quotes
+    ya pedidos. No agrega commits: el archivo completo auto.json ya se publica cada ciclo;
+    esto solo hace crecer el contenido del campo cada 5 min, no cada minuto. Payload acotado
+    a T10_HIST_MAXPTS puntos (se recorta el extremo mas viejo, se reinicia cada dia nuevo)."""
+    if state.get("t10_hist_date") != today:
+        state["t10_hist_date"] = today
+        state["t10_hist"] = _t10_hist_rebuild_from_jsonl(today)
+        state["t10_hist_last_i"] = state["t10_hist"][-1]["i"] if state["t10_hist"] else None
+    if t10 is None or t10.get("w") is None:
+        return state["t10_hist"]
+    tmin = t.hour * 60 + t.minute
+    if tmin < 510:
+        return state["t10_hist"]
+    i = (tmin - 510) // 5
+    if i != state["t10_hist_last_i"]:
+        state["t10_hist"].append({"i": i, "t": t.strftime("%-H:%M") if os.name != "nt" else t.strftime("%#H:%M"),
+                                   "w": t10["w"], "up": t10.get("up"), "n": t10.get("n")})
+        state["t10_hist"] = state["t10_hist"][-T10_HIST_MAXPTS:]
+        state["t10_hist_last_i"] = i
+    return state["t10_hist"]
+
+
+def _calendario_half_day_confirmado(fecha):
+    """Adaptador sobre calendario.py (ya en produccion, unica fuente de medias
+    sesiones -- MEDIAS_SESIONES) para la interfaz CalendarioFn de estructuras_cierre.
+    No mantiene una segunda lista de cierres anticipados."""
+    return dt.time(13, 0) if media_sesion(fecha) else None
+
+
+def estructuras_estado_cycle(state, t):
+    """Calcula el estado de Estructuras con reloj efectivo real (nunca lr.t) y
+    candado de una sola via persistido en `state`. Devuelve un dict serializable
+    para publicar en read.estructuras: {'estado', 'cierre_cdmx', 'fuente'}."""
+    hoy = t.date()
+    prev = state.get("estructuras_estado") or {}
+    eo = EC.EstadoEstructuras(
+        cerradas_hoy=prev.get("cerradas_hoy", False),
+        fecha_sesion=dt.date.fromisoformat(prev["fecha_sesion"]) if prev.get("fecha_sesion") else None,
+    )
+    cierre = EC.hora_cierre_efectiva(hoy, _calendario_half_day_confirmado, calendario_disponible=True)
+    estado, eo2 = EC.evaluar_estructuras(eo, t, cierre)
+    state["estructuras_estado"] = {"cerradas_hoy": eo2.cerradas_hoy,
+                                    "fecha_sesion": eo2.fecha_sesion.isoformat() if eo2.fecha_sesion else None}
+    return {
+        "estado": estado,  # 'abiertas' | 'cerradas' | 'cierre_no_determinado'
+        "cierre_cdmx": cierre.cierre_cdmx.strftime("%H:%M") if cierre else None,
+        "fuente": cierre.fuente if cierre else None,
+    }
+
+
 def cycle(c, tok, state):
     t = now()
     today = t.date().isoformat()
+    try:
+        priority = capture_priority(c, sget, HIST,
+            Path(r"C:\Users\xmoza\OneDrive\Documentos\ChatGPT\SPX Super Agent _ Trading IA\outputs\gemelo.json"), today)
+        print(f"  prioridad SPX: {priority['accepted']}/{priority['requested']} cotizaciones frescas")
+    except Exception as exc:
+        append_capture(HIST / f"spx-priority-quotes-{today}.jsonl",
+            dict(source="schwab_quotes", available_at=dt.datetime.now(dt.timezone.utc).isoformat(),
+                 option_quotes=[], error=type(exc).__name__))
+        print("  prioridad SPX:", type(exc).__name__)
     q = sget(c, "/quotes", symbols="$SPX,SPY,QQQ,$VIX,$VXN,$TNX", fields="quote")
     try:  # llamada aparte: si falla, el resto del ciclo sigue igual
         t10 = top10(sget(c, "/quotes", symbols=",".join(s_ for s_, _ in TOP10) + ",BRK.B", fields="quote"))
     except Exception as e:
         print("  top 10:", e)
         t10 = None
+    t10h = t10_hist_update(state, today, t, t10)
+    estructuras_estado = estructuras_estado_cycle(state, t)  # reloj efectivo real, no lr.t
     tnx = q.get("$TNX", {}).get("quote", {})
     bps = (tnx.get("netChange") or 0) * 10
     macro = ("Alerta macro: " if abs(bps) >= 5 else "Sin alertas macro: ") + f"US10Y {bps:+.1f} pb · datos Schwab en tiempo real"
@@ -789,6 +951,8 @@ def cycle(c, tok, state):
         try:
             out[tk], prev[tk] = build_ticker(c, tk, q, manual, today, state, vi, macro)
             out[tk]["read"]["t10"] = t10
+            out[tk]["read"]["t10_hist"] = t10h  # 9-dic: serie incremental cada 5 min, ver t10_hist_update()
+            out[tk]["read"]["estructuras"] = estructuras_estado  # 9-dic: estado con reloj efectivo + candado
             ULT[tk] = out[tk]
         except Exception as e:
             import traceback
@@ -836,13 +1000,20 @@ def ultima_del_historial(today):
     return None
 
 
-def lectura_degradada(base, px, err, tok, t):
+def lectura_degradada(base, px, err, tok, t, state=None):
     """Copia de la última lectura buena con el precio nuevo. Sin cadena: la escalera queda vacía,
     así que el bot no abre nada nuevo, pero sigue gestionando lo abierto con este precio."""
     today = t.date().isoformat()
     r = dict(base["read"])
     r.update(px=round(px, 2), t=f"{t.hour}:{t.minute:02d}", auto=True, lad={"v": [], "c": []},
              degradado=f"Schwab {err}: niveles, cadena y velas de la última lectura buena")
+    # 9-dic: sin este update, "estructuras" quedaba copiado tal cual de la ultima lectura
+    # buena (posiblemente "abiertas" de hace rato) -- el modo degradado nunca recalculaba
+    # el estado con el reloj real. Con `state` (el ciclo normal lo tiene) se recalcula con
+    # el mismo reloj efectivo + candado; sin el (ruta standalone sin estado en memoria), se
+    # abstiene explicitamente en vez de heredar un estado potencialmente viejo.
+    r["estructuras"] = estructuras_estado_cycle(state, t) if state is not None else \
+        {"estado": "cierre_no_determinado", "cierre_cdmx": None, "fuente": None}
     if r.get("strad"):
         r["rem"] = [round(px - r["strad"], 1), round(px + r["strad"], 1)]
     try:   # la lectura manual del perfil γ sí se actualiza (viene de GitHub, no de Schwab)
@@ -855,7 +1026,7 @@ def lectura_degradada(base, px, err, tok, t):
     return dict(base, read=r)
 
 
-def degradado(tok, err):
+def degradado(tok, err, state=None):
     """La API de datos de Schwab no responde: publica SPX con el precio del streaming sobre la última lectura buena."""
     t = now()
     today = t.date().isoformat()
@@ -866,7 +1037,7 @@ def degradado(tok, err):
         return False
     out = {"date": today, "ts": t.strftime("%H:%M:%S"),
            "day": {"title": f"Lectura del {DIAS[t.weekday()]} {t.day} de {MESES[t.month - 1]} · modo degradado"},
-           "SPX": lectura_degradada(base, px, f"{err} · precio del streaming", tok, t)}
+           "SPX": lectura_degradada(base, px, f"{err} · precio del streaming", tok, t, state=state)}
     ok = gh_put(tok, json.dumps(out, separators=(",", ":"), ensure_ascii=False))
     try:
         HIST.mkdir(exist_ok=True)
@@ -939,7 +1110,7 @@ def main():
             print(now().strftime("%H:%M:%S"), "Schwab", e.code, e.read()[:200])
             if e.code >= 500 or e.code == 429:
                 try:
-                    degradado(tok, e.code)
+                    degradado(tok, e.code, state=state)
                 except Exception:
                     traceback.print_exc()
         except Exception:
