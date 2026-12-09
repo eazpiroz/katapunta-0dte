@@ -867,12 +867,45 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
   const TAPE_URLS = ['https://api.github.com/repos/eazpiroz/katapunta-0dte/contents/tape.json?ref=live', 'https://raw.githubusercontent.com/eazpiroz/katapunta-0dte/live/tape.json'];
   const AUTO_URLS = ['https://api.github.com/repos/eazpiroz/katapunta-0dte/contents/auto.json?ref=live', 'https://raw.githubusercontent.com/eazpiroz/katapunta-0dte/live/auto.json'];
   const todayMX = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
+  // 9-dic (P0, cambio de dirección del socio): calendario macro estático de decisiones FOMC.
+  // Fuente: federalreserve.gov/monetarypolicy/fomccalendars.htm (consultado 9-dic-2026, día de
+  // la decisión de diciembre). Fechas públicas, conocidas con meses de anticipación -- mismo
+  // principio que tools/calendario.py (medias sesiones NYSE): sin consulta a proveedor, sin
+  // costo adicional. Autoridad INTERINA mientras el recolector no publique day.agenda propio;
+  // si algún día lo hace, ese dato real siempre gana (ver abajo, nunca se sobreescribe).
+  const FOMC_CALENDAR = {
+    '2026-01-28': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 27-28 ene · comunicado 2:00 PM ET · sin proyecciones (SEP)' },
+    '2026-03-18': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 17-18 mar · comunicado 2:00 PM ET · con proyecciones (SEP) y conferencia' },
+    '2026-04-29': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 28-29 abr · comunicado 2:00 PM ET · sin proyecciones (SEP)' },
+    '2026-06-17': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 16-17 jun · comunicado 2:00 PM ET · con proyecciones (SEP) y conferencia' },
+    '2026-07-29': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 28-29 jul · comunicado 2:00 PM ET · sin proyecciones (SEP)' },
+    '2026-09-16': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 15-16 sep · comunicado 2:00 PM ET · con proyecciones (SEP) y conferencia' },
+    '2026-10-28': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 27-28 oct · comunicado 2:00 PM ET · sin proyecciones (SEP)' },
+    '2026-12-09': { etMin: 14 * 60, name: 'Decisión FOMC', detail: 'Reunión 8-9 dic · comunicado 2:00 PM ET · con proyecciones (SEP) y conferencia de Powell 2:30 PM ET' }
+  };
   function merge() {
     if (!DATA) return null;
     const d = JSON.parse(JSON.stringify(DATA));
     if (TAPE) d.tape = TAPE;
+    // Se aplica SIEMPRE (incluso si AUTO está caído/viejo) -- "sin fuente" de datos de mercado
+    // no debe confundirse con "sin eventos macro hoy": el calendario FOMC no depende del
+    // recolector para ser verdad.
+    const fomcHoy = FOMC_CALENDAR[todayMX()];
+    if (fomcHoy) {
+      const offCDMX = (() => { try { const now = new Date(); const m = tz => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(now).map(x => [x.type, x.value])); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) / 60000; }; return Math.round(m('America/New_York') - m('America/Mexico_City')); } catch (e) { return 60; } })();
+      d.day = Object.assign({}, d.day || {}, { agenda: [[fomcHoy.etMin - offCDMX, fomcHoy.name, fomcHoy.detail]] });
+    }
     const a = AUTO;
-    if (!a || a.date !== todayMX()) return d;
+    if (!a || a.date !== todayMX()) {
+      // P0 (9-dic, cambio de dirección del socio): antes, si AUTO (rama live, siempre fresco
+      // hoy) fallaba pero data.json (subida aparte a GoDaddy) traía `on:true` de un día
+      // anterior, el tablero podía mostrarlo como si fuera la sesión de hoy -- un fallback
+      // silencioso con datos de ayer. Nunca se confía en `on`/`date` de data.json por sí solos:
+      // sin AUTO fresco para hoy, se fuerza `on=false` para caer honestamente al estado "sin
+      // datos de hoy" (ver `offl`/`status` en renderVals) en vez de aparentar sesión en vivo.
+      if (d.date !== todayMX()) d.on = false;
+      return d;
+    }
     d.on = true;
     // P0 (4-dic, auditoría, hallazgo #2): `d.date` nunca se actualizaba a `a.date` aunque la
     // comparación de arriba ya confirmó que son el mismo día -- quedaba con el valor de DATA
