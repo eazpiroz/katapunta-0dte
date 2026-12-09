@@ -333,13 +333,34 @@ def validar():
 
 
 def vence():
-    """Vencimiento a seguir: hoy hasta las 15:00 CDMX; después, el siguiente día hábil (sesión nocturna de Cboe)."""
+    """Vencimiento 0DTE a seguir: hoy hasta el cierre de la sesión; después, el
+    siguiente día hábil (sesión nocturna de Cboe).
+
+    9-dic-2026 (causa raíz real de los heartbeats de madrugada del 8/9-dic):
+    antes, `fin` (la hora de apagado del propio proceso) se calculaba con la
+    MISMA variable de fecha que decide qué vencimiento seguir, y con un
+    15:01 fijo que ignoraba sesiones reducidas. Un reinicio después del
+    cierre (p. ej. 15:03 CDMX, como el del 8-dic) hacía que el proceso
+    adoptara el vencimiento del día SIGUIENTE y, con él, fijara su propio
+    apagado en el cierre de ESE día siguiente -- por eso siguió publicando
+    tape.json cada 30s toda la noche en vez de apagarse ese mismo día.
+    Fix: `fin` se fija siempre al cierre real del día de calendario en que
+    arranca el proceso (vía cierre_cdmx, que ya respeta sesiones reducidas
+    como Nochebuena), totalmente separado de qué vencimiento 0DTE seguir.
+    Validado de forma aislada (sin Schwab/GitHub) en 5 escenarios: arranque
+    normal, reinicio posterior al cierre (el caso real), sesión reducida,
+    reinicio posterior a un cierre reducido, y cambio de fecha con fin de
+    semana de por medio -- ver /tmp/test_vence_fix.py de esa sesión.
+    """
     import datetime as dt
     t = R.now()
-    d = t.date() + dt.timedelta(days=1 if t.hour * 60 + t.minute >= 901 or t.weekday() >= 5 else 0)
+    hoy = t.date()
+    cierre_min = R.cierre_cdmx(hoy.isoformat()) + 1   # mismo margen de +1 min que ya usa flightdeck_recolector.py
+    fin = dt.datetime.combine(hoy, dt.time(hour=cierre_min // 60, minute=cierre_min % 60), tzinfo=R.MX)
+    d = hoy + dt.timedelta(days=1 if t.hour * 60 + t.minute >= cierre_min or t.weekday() >= 5 else 0)
     while d.weekday() >= 5:
         d += dt.timedelta(days=1)
-    return d.isoformat(), dt.datetime.fromisoformat(d.isoformat()).replace(hour=15, minute=1, tzinfo=R.MX)
+    return d.isoformat(), fin
 
 
 def leer_spx(sp, msg):
