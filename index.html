@@ -832,6 +832,92 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
   }
   // ---- fin GEXBOT STATE ----
 
+  // ---- P0 (9-dic, GO AUTORIZADO del socio): GEXBOT CLASSIC automático --------------------
+  // Mismo patrón acreditado que GEXBOT STATE (gs*, arriba), prefijo gc* para Classic.
+  // Contrato katapunta.gexbot.classic.read.v1 (00/Codex, hash congelado f4a4bfe49ec6cee...).
+  // Alimenta zg/gt/cwv/pwv de Régimen Gamma + PIN (merge(), más abajo) SOLO cuando hay un
+  // corte LIVE_CLASSIC_SNAPSHOT válido (contrato + integridad + frescura + TTL360); si no,
+  // cae intacto al mecanismo visual manual que ya existía -- nunca mezcla ambas fuentes en
+  // el mismo ciclo (todo-o-nada). NO toca `nv` (Net GEX): el contrato dice explícitamente
+  // que su escala/unidad no está acreditada todavía ("no mapear NetGEX numérico a nv
+  // todavía") -- nv sigue viniendo del mecanismo manual o queda como estaba.
+  const GC_ENDPOINT = 'https://gex.katapunta.com/flightdeck/gexbot-classic.php';
+  const GC_POLL_MS = 300000; // contrato: 1 GET/300s, con prioridad para State
+  const GC_TTL_S = 360; // TTL360 original del contrato, sin tocar
+  const GC_ESTADOS = { LIVE: 'LIVE', ABSTENCION: 'ABSTENCION', DESCONEXION: 'DESCONEXION' };
+  function gcParseInstant(iso) { if (typeof iso !== 'string') return null; const t = Date.parse(iso); return Number.isNaN(t) ? null : t; }
+  function gcValidarContrato(payload) {
+    if (!payload || typeof payload !== 'object') return { valido: false, motivo: 'payload_no_es_objeto' };
+    for (const campo of ['source_lane', 'ticker', 'mode', 'snapshot_id', 'origin_at', 'received_at', 'admitted_at', 'published_at', 'expires_at', 'metrics'])
+      if (!(campo in payload)) return { valido: false, motivo: `falta_campo_raiz:${campo}` };
+    if (payload.source_lane !== 'gexbot_classic_rest') return { valido: false, motivo: 'source_lane_invalido' };
+    if (payload.ticker !== 'SPX') return { valido: false, motivo: 'ticker_invalido' };
+    if (payload.mode !== 'LIVE_CLASSIC_SNAPSHOT') return { valido: false, motivo: 'mode_invalido' };
+    const m = payload.metrics;
+    if (!m || typeof m !== 'object') return { valido: false, motivo: 'metrics_no_es_objeto' };
+    for (const campo of ['zero_gamma', 'mpos_vol', 'mneg_vol', 'spot'])
+      if (typeof m[campo] !== 'number') return { valido: false, motivo: `metrics_campo_invalido:${campo}` };
+    return { valido: true };
+  }
+  function gcValidarFrescura(payload, headers, nowMs) {
+    const originAt = gcParseInstant(payload.origin_at), admitidoAt = gcParseInstant(payload.admitted_at), publishedAt = gcParseInstant(payload.published_at);
+    const expiresPayload = gcParseInstant(payload.expires_at), expiresHeader = gcParseInstant(headers['x-expires-at']);
+    if ([originAt, admitidoAt, publishedAt, expiresPayload].some(v => v === null)) return { valido: false, motivo: 'timestamp_invalido_o_faltante' };
+    const TOL = 1000; // 1s de desfase de reloj tolerado, igual que el contrato
+    if (!(originAt <= admitidoAt + TOL && admitidoAt <= publishedAt + TOL)) return { valido: false, motivo: 'orden_temporal_incoherente' };
+    if (publishedAt > nowMs + TOL) return { valido: false, motivo: 'publicacion_en_el_futuro' };
+    if (Math.abs((expiresPayload - originAt) / 1000 - GC_TTL_S) > 2) return { valido: false, motivo: 'ttl_no_coincide_con_contrato' };
+    const caducidadEfectiva = expiresHeader !== null ? Math.min(expiresPayload, expiresHeader) : expiresPayload;
+    if (nowMs >= caducidadEfectiva) return { valido: false, motivo: 'caducado', caducidadEfectiva };
+    return { valido: true, caducidadEfectiva };
+  }
+  async function gcVerificarIntegridad(bodyArrayBuffer, payload, headers) {
+    const ids = [payload.snapshot_id, headers['x-snapshot-id']].filter(v => v != null);
+    if (ids.length === 2 && new Set(ids).size !== 1) return { valido: false, motivo: 'identidad_de_snapshot_inconsistente' };
+    if (headers['x-payload-sha256']) {
+      const hashBytes = await gsSha256Hex(bodyArrayBuffer); // reutiliza el SHA-256 ya acreditado de GEXBOT STATE
+      if (hashBytes !== headers['x-payload-sha256']) return { valido: false, motivo: 'hash_de_payload_no_coincide' };
+    }
+    return { valido: true };
+  }
+  async function gcProcesarRespuesta({ status, headers, bodyArrayBuffer }, nowMs) {
+    if (status === 503) return { estado: GC_ESTADOS.ABSTENCION, motivo: 'http_503' };
+    if (status !== 200) return { estado: GC_ESTADOS.DESCONEXION, motivo: `http_${status}` };
+    let payload;
+    try { payload = JSON.parse(new TextDecoder('utf-8').decode(bodyArrayBuffer)); }
+    catch (e) { return { estado: GC_ESTADOS.ABSTENCION, motivo: 'json_corrupto' }; }
+    const contrato = gcValidarContrato(payload);
+    if (!contrato.valido) return { estado: GC_ESTADOS.ABSTENCION, motivo: contrato.motivo };
+    const integridad = await gcVerificarIntegridad(bodyArrayBuffer, payload, headers);
+    if (!integridad.valido) return { estado: GC_ESTADOS.ABSTENCION, motivo: integridad.motivo };
+    const frescura = gcValidarFrescura(payload, headers, nowMs);
+    if (!frescura.valido) return { estado: GC_ESTADOS.ABSTENCION, motivo: frescura.motivo };
+    return { estado: GC_ESTADOS.LIVE, payload, caducidadEfectiva: frescura.caducidadEfectiva };
+  }
+  window.CLASSIC_LIVE = { estado: GC_ESTADOS.ABSTENCION, payload: null, caducidadEfectiva: null, ultimoMotivo: null, enVuelo: false };
+  async function gcCargar() {
+    const st = window.CLASSIC_LIVE;
+    if (st.enVuelo) return;
+    st.enVuelo = true;
+    try {
+      const resp = await fetch(GC_ENDPOINT, { credentials: 'omit', cache: 'no-store' });
+      const headers = {}; resp.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
+      const bodyArrayBuffer = await resp.arrayBuffer();
+      const r = await gcProcesarRespuesta({ status: resp.status, headers, bodyArrayBuffer }, Date.now());
+      if (r.estado === GC_ESTADOS.LIVE) { st.estado = GC_ESTADOS.LIVE; st.payload = r.payload; st.caducidadEfectiva = r.caducidadEfectiva; }
+      else { st.estado = r.estado; st.payload = null; st.caducidadEfectiva = null; }
+      st.ultimoMotivo = r.motivo || null;
+    } catch (e) {
+      st.estado = GC_ESTADOS.DESCONEXION; st.payload = null; st.caducidadEfectiva = null; st.ultimoMotivo = 'fetch_fallo';
+    } finally { st.enVuelo = false; }
+    paint();
+  }
+  window.__gcCargar = gcCargar;
+  gcCargar();
+  setInterval(gcCargar, GC_POLL_MS);
+  setInterval(() => { const st = window.CLASSIC_LIVE; if (st.estado === GC_ESTADOS.LIVE && st.caducidadEfectiva !== null && Date.now() >= st.caducidadEfectiva) { st.estado = GC_ESTADOS.ABSTENCION; st.payload = null; st.caducidadEfectiva = null; st.ultimoMotivo = 'caducado_revalidacion'; } }, 20000);
+  // ---- fin GEXBOT CLASSIC ----
+
   // 3-dic (candidato P3, contrato de 02): valida las 4 claves de session_calendar antes
   // de mostrarlas. Reutiliza la misma noción de "sesión de hoy" que ya usa el resto del
   // tablero (LIVE.date), no una regla propia. Cualquier forma inválida => no acreditado.
@@ -948,7 +1034,21 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
       const ar = Object.assign({}, x.read);
       const mg = manual.length ? manual[manual.length - 1] : null;
       const mins = s => { const p = String(s).split(':'); return +p[0] * 60 + +p[1]; };
-      if (mg && mg.gt && mg.zg && mins(ar.t) - mins(mg.t) <= 65) { ar.zg = mg.zg; ar.gt = mg.gt; ar.cwv = mg.mp; ar.pwv = mg.mn; if (mg.nv != null) ar.nv = mg.nv; }
+      // P0 (9-dic, GO autorizado): Classic automático tiene prioridad sobre el mecanismo
+      // manual cuando hay un corte LIVE válido (gcCargar/gcProcesarRespuesta, arriba) --
+      // todo-o-nada, nunca mezcla campos de ambas fuentes en el mismo ciclo. Solo SPX (el
+      // contrato es ticker=SPX). nv NUNCA se toca aquí (ver nota en el bloque GEXBOT CLASSIC).
+      let clasicoAplicado = false;
+      if (tk === 'SPX' && window.CLASSIC_LIVE && window.CLASSIC_LIVE.estado === 'LIVE' && window.CLASSIC_LIVE.payload) {
+        const cl = window.CLASSIC_LIVE.payload, cm = cl.metrics;
+        const originMs = gcParseInstant(cl.origin_at);
+        if (cm && typeof cm.zero_gamma === 'number' && typeof cm.mpos_vol === 'number' && typeof cm.mneg_vol === 'number' && originMs !== null) {
+          const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', hourCycle: 'h23', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date(originMs)).map(x => [x.type, x.value]));
+          ar.zg = cm.zero_gamma; ar.gt = p.hour + ':' + p.minute; ar.cwv = cm.mpos_vol; ar.pwv = cm.mneg_vol;
+          clasicoAplicado = true;
+        }
+      }
+      if (!clasicoAplicado && mg && mg.gt && mg.zg && mins(ar.t) - mins(mg.t) <= 65) { ar.zg = mg.zg; ar.gt = mg.gt; ar.cwv = mg.mp; ar.pwv = mg.mn; if (mg.nv != null) ar.nv = mg.nv; }
       L.reads = manual.concat([ar]);
       // 7-dic: historial de sesión por ticker, acumulado SOLO en el navegador (no es un
       // contrato del recolector, no sustituye `t10_hist` ni ningún campo acreditado futuro).
@@ -2346,7 +2446,9 @@ class Component extends DCLogic {
       // footerTxt separa esto: en vivo usa el texto real aprobado el 20-nov; fuera de vivo
       // conserva el texto del propio ejemplo estático (coherente con sus propios datos de muestra).
       footerTxt: (LIVE.on
-        ? 'Fuentes: Schwab (cotizaciones, cadena 0DTE, streamer y tape en tiempo real). Perfil γ Classic: lectura manual (Gexbot). TradingView no está conectado.'
+        ? 'Fuentes: Schwab (cotizaciones, cadena 0DTE, streamer y tape en tiempo real). Perfil γ Classic: '
+          + ((window.CLASSIC_LIVE && window.CLASSIC_LIVE.estado === 'LIVE') ? 'automático (Gateway, Gexbot).' : 'lectura manual (Gexbot).')
+          + ' TradingView no está conectado.'
         : d.footer),
       tape: d.tickers.map(sem),
       profScale: 'barra mayor = ' + fmtP(pmx), prof, profL: (mode === 'gex' || mode === 'gexv') ? '◀ GEX −' : '◀ Puts', profR: (mode === 'gex' || mode === 'gexv') ? 'GEX + ▶' : 'Calls ▶',
