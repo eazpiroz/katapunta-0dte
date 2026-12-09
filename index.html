@@ -993,6 +993,41 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
       return 'Sesión (acumulado en este navegador, no histórico acreditado): mín ' + lo.toFixed(2) + '% (' + loP.t + ') · máx ' + hi.toFixed(2) + '% (' + hiP.t + ')';
     } catch (e) { return ''; }
   }
+  // 9-dic (recuperación del candidato v2 congelado el 7-dic, SHA-256 87b2b13c... verificado
+  // contra entrega_2026-12-07_v2_completo.zip/SHA256SUMS.txt antes de integrar): minigráfica
+  // de evolución, mismo componente `spark` que ya usan VIX y TOP10 acreditado (hasSpark se
+  // deriva automáticamente de `!!x.spark` en el mapeo de `lect`, sin tocar el <template>).
+  // Color gris neutro (#5F7B7B, ya usado en el archivo para metadatos) en vez de verde/rojo --
+  // diferenciación VISUAL deliberada frente al spark acreditado, además de la ya existente
+  // diferenciación por texto ("acumulado en este navegador, no histórico acreditado"). Nunca
+  // sustituye t10Spark real: solo se usa cuando éste no existe (ver spark: t10Spark ||
+  // sessionTop10Spark(tk) en la tarjeta TOP10, y spark: sessionPinSpark(tk) en PIN, que antes
+  // no tenía minigráfica). Integrado verbatim del candidato v2, sin reconstrucción.
+  window.sessionSparkFrom = function sessionSparkFrom(points, valueOf, fmt) {
+    try {
+      if (!points || points.length < 2) return null;
+      const vals = points.map(valueOf);
+      const lo = Math.min(...vals), hi = Math.max(...vals), span = (hi - lo) || 1;
+      const yy = v => ((hi - v) / span * 100).toFixed(1);
+      const NEU = '#5F7B7B';
+      const f = fmt || (v => String(v));
+      return points.map((p, idx) => {
+        const v = valueOf(p), prevV = idx > 0 ? valueOf(points[idx - 1]) : v;
+        const top = yy(Math.max(prevV, v)), bot = yy(Math.min(prevV, v));
+        return { wrap: 'position: relative; flex: 1; min-width: 2px; max-width: 10px', wick: 'display: none',
+          body: 'position: absolute; left: 10%; right: 10%; top: ' + top + '%; height: max(1px, calc(' + bot + '% - ' + top + '%)); background: ' + NEU + '; border-radius: 1px', sma: 'display: none',
+          title: p.t + ' ET (local, no acreditado) · ' + f(v) };
+      });
+    } catch (e) { return null; }
+  }
+  window.sessionPinSpark = function sessionPinSpark(tk) {
+    const h = window.SESSION_HIST && window.SESSION_HIST[tk] && window.SESSION_HIST[tk].pin;
+    return sessionSparkFrom(h, p => p.prim, v => v.toLocaleString('en-US', { maximumFractionDigits: v > 1000 ? 0 : 2 }));
+  }
+  window.sessionTop10Spark = function sessionTop10Spark(tk) {
+    const h = window.SESSION_HIST && window.SESSION_HIST[tk] && window.SESSION_HIST[tk].top10;
+    return sessionSparkFrom(h, p => p.w, v => (v >= 0 ? '+' : '') + v.toFixed(2) + '%');
+  }
   async function load() {
     try {
       const r = await fetch('data.json?t=' + Date.now(), { cache: 'no-store' });
@@ -1904,7 +1939,7 @@ class Component extends DCLogic {
                 note: pinEstado === 'futuro'
                   ? ('Perfil γ con timestamp posterior a la lectura actual (' + fmtET(toMin(lr.gt)) + ' ET): valor oculto hasta que ese perfil sea vigente')
                   : 'Sin cadena ni perfil γ vigente con qué estimar el PIN: valor oculto, sin candidato que mostrar' }
-            : { label: (pinOn ? 'PIN DE CIERRE' : 'PIN · IMÁN') + (pinEstado === 'historico' ? ' · HISTÓRICO' : ''), ic: '◎', pill: 'CERTEZA ' + PN.cert, pillCol: certCol, value: PN.pinRange ? (fv2(PN.pinRange[0]) + ' – ' + fv2(PN.pinRange[1])) : fv2(PN.prim), sub: (PN.pinRange ? 'VIX > 30: se muestra como rango ±' + Math.round((PN.pinRange[1] - PN.pinRange[0]) / 2) : PN.alt ? 'alterno ' + fv2(PN.alt) : ''), color: '#E6B655',
+            : { label: (pinOn ? 'PIN DE CIERRE' : 'PIN · IMÁN') + (pinEstado === 'historico' ? ' · HISTÓRICO' : ''), ic: '◎', pill: 'CERTEZA ' + PN.cert, pillCol: certCol, value: PN.pinRange ? (fv2(PN.pinRange[0]) + ' – ' + fv2(PN.pinRange[1])) : fv2(PN.prim), sub: (PN.pinRange ? 'VIX > 30: se muestra como rango ±' + Math.round((PN.pinRange[1] - PN.pinRange[0]) / 2) : PN.alt ? 'alterno ' + fv2(PN.alt) : ''), color: '#E6B655', spark: sessionPinSpark(tk),
             note: ((PN.gR || PN.gP) && PN.cp ? '• Canal por volumen ' + fv2(Math.round(PN.cn)) + ' – ' + fv2(Math.round(PN.cp)) : '• Zona ' + fv2(Math.round(PN.z0)) + ' – ' + fv2(Math.round(PN.z1)) + (lr.iman ? ' · imán ' + fv2(lr.iman) : '') + ' · max pain ' + fv2(PN.mpV))
               + '\n• Ancla ' + fv2(PN.anc[0]) + ' (mayor OI, ' + fv2(PN.anc[1] + PN.anc[2]) + ') · error vs. precio en vivo ' + fv2(PN.errLive) + ' pts' + (vixN > 30 ? ' · VIX > 30: certeza BAJA' : '')
               + (lr.pinmov ? '\n⚠ ' + lr.pinmov : '')
@@ -1929,7 +1964,7 @@ class Component extends DCLogic {
           // cambios, cobertura). Se separa en `note` (lo esencial de un vistazo: conteo, brecha,
           // cambios) y `detail` desplegable (desglose por acción y metodología/cobertura) --
           // mismo contenido, sin recortar ninguna cifra del hallazgo #4/#5.
-          lr.t10 ? { label: 'TOP 10 DEL S&P', ic: '◉', pill: gneg ? 'NO CONFIABLE' : lr.t10.sem > 0 ? 'VERDE' : lr.t10.sem < 0 ? 'ROJO' : 'ÁMBAR', pillCol: gneg ? '#93A9A9' : lr.t10.sem > 0 ? G : lr.t10.sem < 0 ? R : '#E6B655', value: (lr.t10.sem > 0 ? '● ' : lr.t10.sem < 0 ? '● ' : '● ') + (lr.t10.w >= 0 ? '+' : '−') + Math.abs(lr.t10.w).toFixed(2) + '%', color: gneg ? '#93A9A9' : lr.t10.sem > 0 ? G : lr.t10.sem < 0 ? R : '#E6B655', spark: t10Spark, dots: lr.t10.s.map(x => ({ tf: x[0], col: x[1] > 0 ? G : x[1] < 0 ? R : N })),
+          lr.t10 ? { label: 'TOP 10 DEL S&P', ic: '◉', pill: gneg ? 'NO CONFIABLE' : lr.t10.sem > 0 ? 'VERDE' : lr.t10.sem < 0 ? 'ROJO' : 'ÁMBAR', pillCol: gneg ? '#93A9A9' : lr.t10.sem > 0 ? G : lr.t10.sem < 0 ? R : '#E6B655', value: (lr.t10.sem > 0 ? '● ' : lr.t10.sem < 0 ? '● ' : '● ') + (lr.t10.w >= 0 ? '+' : '−') + Math.abs(lr.t10.w).toFixed(2) + '%', color: gneg ? '#93A9A9' : lr.t10.sem > 0 ? G : lr.t10.sem < 0 ? R : '#E6B655', spark: t10Spark || sessionTop10Spark(tk), dots: lr.t10.s.map(x => ({ tf: x[0], col: x[1] > 0 ? G : x[1] < 0 ? R : N })),
             note: lr.t10.up + ' de ' + lr.t10.n + ' suben desde la apertura' + (gneg ? ' · NO CONFIABLE en γ−' : '')
               + (() => { const spxChg = parseFloat(String(lr.chg).replace('−', '-').replace('%', '')); if (!isFinite(spxChg)) return ''; const gap = lr.t10.w - spxChg; return '\n• Brecha ponderada vs SPX: ' + (gap >= 0 ? '+' : '') + gap.toFixed(2) + ' pts %'; })()
               + '\n• Cambios: ' + (t10DeltaTxt || 's/d')
