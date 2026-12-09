@@ -900,8 +900,48 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
       const mins = s => { const p = String(s).split(':'); return +p[0] * 60 + +p[1]; };
       if (mg && mg.gt && mg.zg && mins(ar.t) - mins(mg.t) <= 65) { ar.zg = mg.zg; ar.gt = mg.gt; ar.cwv = mg.mp; ar.pwv = mg.mn; if (mg.nv != null) ar.nv = mg.nv; }
       L.reads = manual.concat([ar]);
+      // 7-dic: historial de sesión por ticker, acumulado SOLO en el navegador (no es un
+      // contrato del recolector, no sustituye `t10_hist` ni ningún campo acreditado futuro).
+      // Objetivo: dar evolución del PIN y del TOP10 ya, sin depender de 00/02. Se reinicia
+      // solo al cambiar `d.date`; cada punto se agrega una vez por timestamp nuevo de `ar.t`
+      // (nunca por cada poll de 45s), tope 150 puntos por ticker.
+      if (!window.SESSION_HIST || window.SESSION_HIST.date !== d.date) window.SESSION_HIST = { date: d.date };
+      const SH = window.SESSION_HIST;
+      if (!SH[tk]) SH[tk] = { pin: [], top10: [] };
+      const sh = SH[tk];
+      if (ar.t && (!sh.pin.length || sh.pin[sh.pin.length - 1].t !== ar.t) && Array.isArray(ar.pin) && ar.pin[0] != null) {
+        sh.pin.push({ t: ar.t, prim: ar.pin[0], alt: (ar.pinx && ar.pinx.mneg != null) ? ar.pinx.mneg : null });
+        if (sh.pin.length > 150) sh.pin.shift();
+      }
+      if (ar.t && (!sh.top10.length || sh.top10[sh.top10.length - 1].t !== ar.t) && ar.t10 && ar.t10.w != null) {
+        sh.top10.push({ t: ar.t, w: ar.t10.w });
+        if (sh.top10.length > 150) sh.top10.shift();
+      }
     }
     return d;
+  }
+  // Resumen de evolución de sesión para PIN (primario) -- acumulado local, ver nota arriba.
+  // No se muestra si hay menos de 2 lecturas DISTINTAS (no agrega nada ver "7220 → 7220").
+  function sessionPinTxt(tk) {
+    try {
+      const h = window.SESSION_HIST && window.SESSION_HIST[tk] && window.SESSION_HIST[tk].pin;
+      if (!h || h.length < 2) return '';
+      const vals = h.map(p => p.prim).filter((v, i, a) => i === 0 || v !== a[i - 1]);
+      if (vals.length < 2) return '';
+      const f2 = v => v.toLocaleString('en-US', { maximumFractionDigits: v > 1000 ? 0 : 2 });
+      return 'Evolución en sesión (' + h.length + ' lecturas, acumulado en este navegador): ' + vals.slice(-6).map(f2).join(' → ');
+    } catch (e) { return ''; }
+  }
+  // Resumen de evolución de sesión para TOP10 (peso ponderado) -- mismo origen que arriba.
+  function sessionTop10Txt(tk) {
+    try {
+      const h = window.SESSION_HIST && window.SESSION_HIST[tk] && window.SESSION_HIST[tk].top10;
+      if (!h || h.length < 2) return '';
+      const ws = h.map(p => p.w);
+      const lo = Math.min(...ws), hi = Math.max(...ws);
+      const loP = h[ws.indexOf(lo)], hiP = h[ws.indexOf(hi)];
+      return 'Sesión (acumulado en este navegador, no histórico acreditado): mín ' + lo.toFixed(2) + '% (' + loP.t + ') · máx ' + hi.toFixed(2) + '% (' + hiP.t + ')';
+    } catch (e) { return ''; }
   }
   async function load() {
     try {
@@ -1808,7 +1848,8 @@ class Component extends DCLogic {
             note: ((PN.gR || PN.gP) && PN.cp ? '• Canal por volumen ' + fv2(Math.round(PN.cn)) + ' – ' + fv2(Math.round(PN.cp)) : '• Zona ' + fv2(Math.round(PN.z0)) + ' – ' + fv2(Math.round(PN.z1)) + (lr.iman ? ' · imán ' + fv2(lr.iman) : '') + ' · max pain ' + fv2(PN.mpV))
               + '\n• Ancla ' + fv2(PN.anc[0]) + ' (mayor OI, ' + fv2(PN.anc[1] + PN.anc[2]) + ') · error vs. precio en vivo ' + fv2(PN.errLive) + ' pts' + (vixN > 30 ? ' · VIX > 30: certeza BAJA' : '')
               + (lr.pinmov ? '\n⚠ ' + lr.pinmov : '')
-              + (pinEstado === 'historico' ? '\n⚠ Perfil γ vencido hace ' + ageG + ' min (origen ' + pinOrigenTxt + '): nivel de referencia histórica, no recomendación vigente' : ''),
+              + (pinEstado === 'historico' ? '\n⚠ Perfil γ vencido hace ' + ageG + ' min (origen ' + pinOrigenTxt + '): nivel de referencia histórica, no recomendación vigente' : '')
+              + (() => { const s = sessionPinTxt(tk); return s ? '\n• ' + s : ''; })(),
             hasDetail: true,
             detail: ((PN.gR || PN.gP) && PN.cp ? '(3–4 nov: precio dentro 96–98% del día)\n' : '') + '• Ancla: tiene el mayor OI de la zona.\n• ' + (
                 // P0 (3-dic, candidato canónico): la regla descrita aquí es SIEMPRE PN.reglaActiva —
@@ -1831,7 +1872,8 @@ class Component extends DCLogic {
           lr.t10 ? { label: 'TOP 10 DEL S&P', ic: '◉', pill: gneg ? 'NO CONFIABLE' : lr.t10.sem > 0 ? 'VERDE' : lr.t10.sem < 0 ? 'ROJO' : 'ÁMBAR', pillCol: gneg ? '#93A9A9' : lr.t10.sem > 0 ? G : lr.t10.sem < 0 ? R : '#E6B655', value: (lr.t10.sem > 0 ? '● ' : lr.t10.sem < 0 ? '● ' : '● ') + (lr.t10.w >= 0 ? '+' : '−') + Math.abs(lr.t10.w).toFixed(2) + '%', color: gneg ? '#93A9A9' : lr.t10.sem > 0 ? G : lr.t10.sem < 0 ? R : '#E6B655', spark: t10Spark, dots: lr.t10.s.map(x => ({ tf: x[0], col: x[1] > 0 ? G : x[1] < 0 ? R : N })),
             note: lr.t10.up + ' de ' + lr.t10.n + ' suben desde la apertura' + (gneg ? ' · NO CONFIABLE en γ−' : '')
               + (() => { const spxChg = parseFloat(String(lr.chg).replace('−', '-').replace('%', '')); if (!isFinite(spxChg)) return ''; const gap = lr.t10.w - spxChg; return '\n• Brecha ponderada vs SPX: ' + (gap >= 0 ? '+' : '') + gap.toFixed(2) + ' pts %'; })()
-              + '\n• Cambios: ' + (t10DeltaTxt || 's/d'),
+              + '\n• Cambios: ' + (t10DeltaTxt || 's/d')
+              + (!t10DeltaTxt ? (() => { const s = sessionTop10Txt(tk); return s ? '\n• ' + s : ''; })() : ''),
             hasDetail: true,
             detail: 'Promedio ponderado por peso en el índice (pesos ~oct-2026 · ver método de refresco trimestral abajo).' + (gneg ? '\n• Semáforo apagado en γ− · no confiable como entrada' : '')
               // 24-nov (#11, aprobada 20-nov): % por acción y brecha Top 10 vs SPX
