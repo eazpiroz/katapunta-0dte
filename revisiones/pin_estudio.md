@@ -38,3 +38,7 @@ Mejor PIN por franja: 12–13 max pain vol (3.6 pts); 13–14 y 14–14:30 PIN d
 ## 2026-12-09
 - 12–13 h: max pain vol (error 2.1 pts; punto medio majors propios 8.1) · 13–14 h: max pain vol (7.6) · 14–14:30: imán / major + propio (8.1) · 14:30–15: imán (14.5).
 - Acumulado 12–15 h (22 días): precio del momento sigue primero (17.3), strike más cercano 18.0, centro γ vol 18.1; imán 45.3. El PIN del tablero erró 58.1 pts desde las 13:00 (7,200, major − de la lectura γ de las 10:32; cierre 7,258.05). Día FOMC. Sin serie de perfil γ: la corrida no tuvo sesión de Chrome. Muestra chica.
+
+## 2026-12-10
+- 12–13 h: centro γ vol (22.4 pts; major − propio 26.3) · 13–14 h: PIN del tablero / major − propio (1.3) · 14–14:30: igual (1.3) · 14:30–15: igual (5.6).
+- Acumulado 12–15 h (23 días): precio del momento 17.5, centro γ vol 18.0, strike más cercano 18.2; imán 48.5; PIN del tablero 34.8. Ojo: desde las 11:57 CDMX el tablero se quedó sin zero γ (fuera de la malla de ±3%) y el PIN salió del major − por volumen. Sin serie de perfil γ: corrida sin Chrome. Muestra chica.
