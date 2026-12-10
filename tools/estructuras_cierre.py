@@ -1,16 +1,14 @@
 """
-Candidato de corrección — Estructuras después del cierre.
-Preparado offline (3-dic-2026). NO desplegado. Ver
-claude/candidato_correccion_estructuras_cierre_efectivo_2026-12-03.md
-en el Proyecto para el diseño completo.
+Estructuras después del cierre -- candado de una sola vía + reloj efectivo.
+Desplegado 9-dic-2026 (GO socio). Actualizado 10-dic-2026 (GO socio, consolidación
+de autoridad temporal): la constante de cierre estándar ya no vive aquí por separado
+-- se importa de calendario_mercado.py, la única fuente, para que esta y las demás
+piezas del desk (recolector, Tape, salud) nunca puedan divergir entre sí.
 
 Piezas:
   - hora_cierre_efectiva(): DST-aware vía zoneinfo, con override de
-    calendario inyectable (interfaz abstracta a la espera de que
-    02 · Data Infrastructure confirme la fuente real del calendario
-    compartido — hoy NO se mantiene tabla propia en producción, solo
-    en este offline se usa un calendario de prueba para validar la
-    lógica).
+    calendario inyectable (`calendario_half_day`, hoy provisto por
+    flightdeck_recolector.py vía calendario_mercado.es_medio_dia).
   - evaluar_estructuras(): aplica el candado de una sola vía (una vez
     cerradas, no se reabren en el mismo día de sesión, sin importar
     qué diga el reloj o la lógica de cierre en una lectura posterior).
@@ -22,11 +20,11 @@ from datetime import datetime, date, time
 from zoneinfo import ZoneInfo
 from typing import Callable, Optional
 
+from calendario_mercado import CIERRE_0DTE_ET as CIERRE_ESTANDAR_ET
+from calendario_mercado import es_feriado as _es_feriado
+
 ET = ZoneInfo("America/New_York")
 CDMX = ZoneInfo("America/Mexico_City")
-
-# Cierre estándar SPXW (no half-day): 16:00 ET.
-CIERRE_ESTANDAR_ET = time(16, 0)
 
 
 @dataclass(frozen=True)
@@ -54,9 +52,17 @@ def hora_cierre_efectiva(
 ) -> Optional[CierreEfectivo]:
     """Devuelve el cierre efectivo (ET y CDMX, con DST resuelto por
     zoneinfo) para la fecha dada, o None si el calendario no está
-    disponible o devuelve algo inválido — abstención explícita, nunca
-    un default silencioso."""
-    if not calendario_disponible:
+    disponible, la fecha es feriado/fin de semana, o el calendario
+    devuelve algo inválido — abstención explícita, nunca un default
+    silencioso.
+
+    10-dic-2026 (consolidación de autoridad temporal): antes esta
+    función no conocía feriados -- si se llamaba en un día feriado
+    (hallado al escribir test_contratos.py), devolvía 16:00 ET como si
+    fuera sesión normal, en vez de abstenerse. Ahora usa
+    calendario_mercado.es_feriado(), la misma fuente que ya usan
+    recolector/Tape/salud, en vez de inventar un segundo criterio."""
+    if not calendario_disponible or _es_feriado(fecha):
         return None
 
     try:

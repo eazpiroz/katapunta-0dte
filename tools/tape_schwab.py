@@ -333,30 +333,29 @@ def validar():
 
 
 def vence():
-    """Vencimiento a seguir: hoy hasta el cierre real (15:01 CDMX normal, 12:01 CDMX en día de
-    cierre anticipado); después, el siguiente día hábil Y NO FERIADO (sesión nocturna de Cboe).
+    """Vencimiento a seguir: hoy hasta el cierre real + 1 min de margen (DST-aware);
+    después, el siguiente día hábil Y NO FERIADO (sesión nocturna de Cboe).
 
-    P0 (9-dic, GO socio -- "corrección definitiva del cierre de Tape"): antes no conocía
-    feriados (un feriado entre semana se trataba como día hábil normal, el Tape seguía
-    esperando el corte de las 15:01 CDMX ese día aunque el mercado nunca abriera) ni cierres
-    anticipados (siempre esperaba hasta las 15:01 CDMX, aunque el mercado cerrara a las 12:00/
-    13:00 CDMX esos días -- el Tape seguía "vivo", registrando actividad, horas después del
-    cierre real). Se reutilizan HOLI/EARLY de salud.py -- mismas listas ya acreditadas y en
-    producción, sin duplicar ni inventar una fuente nueva -- aplicando a CDMX el mismo criterio
-    que salud.py ya usa para ET (CDMX = ET − 1h, mismo close_time real).
+    10-dic (GO socio, consolidación de autoridad temporal): ya no convierte ET->CDMX
+    con un offset fijo de 1h (correcto en horario estándar de EE.UU., incorrecto en su
+    horario de verano -- México no tiene horario de verano desde 2022, así que la
+    diferencia real cambia de 1h a 2h y un offset fijo queda mal medio año). Delega
+    por completo en calendario_mercado.py (fuente única: fechas + conversión vía
+    zoneinfo), la misma que ya usan recolector y Estructuras -- una sola autoridad,
+    no cuatro copias de las mismas fechas.
     """
     import datetime as dt
-    import salud as S
+    import calendario_mercado as CM
     t = R.now()
     d = t.date()
-    avanzar = t.weekday() >= 5 or d.isoformat() in S.HOLI
+    avanzar = CM.es_feriado(d)
     if not avanzar:
-        cierre_hoy_min = (12 * 60 + 1) if d.isoformat() in S.EARLY else (15 * 60 + 1)
+        cierre_hoy_min = CM.cierre_cdmx_minutos(d) + 1
         avanzar = t.hour * 60 + t.minute >= cierre_hoy_min
     d = d + dt.timedelta(days=1 if avanzar else 0)
-    while d.weekday() >= 5 or d.isoformat() in S.HOLI:
+    while CM.es_feriado(d):
         d += dt.timedelta(days=1)
-    cierre_min = (12 * 60 + 1) if d.isoformat() in S.EARLY else (15 * 60 + 1)
+    cierre_min = CM.cierre_cdmx_minutos(d) + 1
     h, mi = divmod(cierre_min, 60)
     return d.isoformat(), dt.datetime.fromisoformat(d.isoformat()).replace(hour=h, minute=mi, tzinfo=R.MX)
 

@@ -1,16 +1,31 @@
-"""Sesiones cortas de NYSE/Cboe (cierre 13:00 ET = 12:00 CDMX). Lo usan el recolector y el bot de papel.
+"""Compatibilidad hacia atrás: desde el 10-dic-2026 (GO socio, consolidación de
+autoridad temporal) la fuente única es calendario_mercado.py. Este módulo conserva el
+mismo API público (`media_sesion`, `cierre_cdmx`, `MEDIAS_SESIONES`) para que ningún
+sitio de uso existente (flightdeck_recolector.py) tenga que cambiar, pero ya no
+mantiene su propia lista ni su propio cálculo -- delega siempre en calendario_mercado.
 
-Agregar aquí cada media sesión del año (día después de Acción de Gracias, Nochebuena, a veces 3 de julio),
-según el calendario publicado por NYSE. Una fecha que falte se trata como sesión completa.
+`MEDIAS_SESIONES` se conserva como alias de solo lectura (misma lista, ahora más
+completa -- antes le faltaba 2027-11-26) por si algo externo la importa directamente.
+`cierre_cdmx()` conserva su contrato previo: siempre un entero de minutos CDMX, nunca
+None (este API nunca distinguió feriados -- un feriado se trata como sesión normal,
+igual que antes; quien necesite abstención real por feriado usa
+calendario_mercado.cierre_cdmx_minutos(), que sí devuelve None ese caso).
 """
+import datetime as dt
 
-MEDIAS_SESIONES = {
-    "2026-11-27",   # viernes después de Acción de Gracias
-    "2026-12-24",   # Nochebuena
-}
+from calendario_mercado import MEDIO_DIA as MEDIAS_SESIONES
+from calendario_mercado import cierre_cdmx_minutos as _cierre_cdmx_minutos
 
-CIERRE_CORTO = 12 * 60      # CDMX (13:00 ET)
-CIERRE_NORMAL = 15 * 60     # CDMX (16:00 ET)
+# Fallback literal (solo se usa si cierre_cdmx() recibe un feriado -- este API nunca
+# distinguió feriados, igual que antes de esta consolidación). Valor idéntico al que
+# tenía calendario.py originalmente (15*60 = 16:00 ET en horario estándar); no se
+# deriva de calendario_mercado porque ese cálculo requiere una fecha no feriada.
+CIERRE_CORTO = 12 * 60      # back-compat (valor previo; ver calendario_mercado para DST real)
+CIERRE_NORMAL = 15 * 60     # back-compat (valor previo; ver calendario_mercado para DST real)
+
+
+def _a_fecha(fecha):
+    return fecha if isinstance(fecha, dt.date) else dt.date.fromisoformat(str(fecha)[:10])
 
 
 def media_sesion(fecha):
@@ -18,5 +33,7 @@ def media_sesion(fecha):
 
 
 def cierre_cdmx(fecha):
-    """Minuto CDMX del cierre de la sesión de esa fecha."""
-    return CIERRE_CORTO if media_sesion(fecha) else CIERRE_NORMAL
+    """Minuto CDMX del cierre de la sesión de esa fecha (DST-aware vía calendario_mercado).
+    Nunca None: en feriado devuelve el valor de sesión normal, igual que antes."""
+    m = _cierre_cdmx_minutos(_a_fecha(fecha))
+    return m if m is not None else CIERRE_NORMAL
