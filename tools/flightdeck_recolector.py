@@ -946,6 +946,18 @@ def cycle(c, tok, state):
     manual = gh_manual(tok)
     vi = vix_info(c, q)
     out = {"date": today, "ts": t.strftime("%H:%M:%S"), "day": {}}
+    # 10-dic: session_calendar en la raiz de AUTO (contrato de 02, index.html scValido()).
+    # Reusa EC.hora_cierre_efectiva/_calendario_half_day_confirmado ya validados (SPXW 0DTE:
+    # 16:00 ET normal / 13:00 ET medio dia, ver estructuras_cierre.py). Abstencion honesta
+    # (None) si el calendario no esta disponible -- nunca un default silencioso. `source`
+    # debe coincidir EXACTO con window.scValido() en index.html, no cambiar sin tocar ambos.
+    cierre_sc = EC.hora_cierre_efectiva(t.date(), _calendario_half_day_confirmado, calendario_disponible=True)
+    out["session_calendar"] = ({
+        "close_time": cierre_sc.cierre_et.strftime("%H:%M"),
+        "session_date": today,
+        "source": "https://www.cboe.com/about/hours/us-options/",
+        "timezone": "America/New_York",
+    } if cierre_sc else None)
     prev = {}
     for tk in TICKERS:
         try:
