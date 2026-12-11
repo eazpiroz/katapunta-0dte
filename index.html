@@ -842,7 +842,7 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
   // que su escala/unidad no está acreditada todavía ("no mapear NetGEX numérico a nv
   // todavía") -- nv sigue viniendo del mecanismo manual o queda como estaba.
   const GC_ENDPOINT = 'https://gex.katapunta.com/flightdeck/gexbot-classic.php';
-  const GC_POLL_MS = 300000; // contrato: 1 GET/300s, con prioridad para State
+  const GC_POLL_MS = 20000; // 11-dic: lectura del PHP propio cada 20s (no es llamada a Gexbot; el PHP solo sirve el archivo ya publicado) para no depender de la cadencia de fuente (~320-330s) ni de reintento manual tras 503/fallo
   const GC_TTL_S = 360; // TTL360 original del contrato, sin tocar
   const GC_ESTADOS = { LIVE: 'LIVE', ABSTENCION: 'ABSTENCION', DESCONEXION: 'DESCONEXION' };
   function gcParseInstant(iso) { if (typeof iso !== 'string') return null; const t = Date.parse(iso); return Number.isNaN(t) ? null : t; }
