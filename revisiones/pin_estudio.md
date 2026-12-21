@@ -66,3 +66,7 @@ Mejor PIN por franja: 12–13 max pain vol (3.6 pts); 13–14 y 14–14:30 PIN d
 ## 2026-12-18
 - 12–13 h: imán / major + propio (error 1.7 pts; PIN del tablero también 1.7) · 13–14 h: imán (1.7; centro γ vol 3.2) · 14–14:30: imán (1.7; precio del momento 3.5) · 14:30–15: imán (1.9; centro γ vol y precio del momento 2.6).
 - Acumulado 12–15 h (29 días): centro γ vol 18.7, precio del momento 18.9, strike más cercano 19.6; imán 46.5; PIN del tablero 34.8. Día de pin (cierre 7,301.7 vs major + 7,300): el imán acertó, pero el acumulado lo sigue dejando mal; el PIN del tablero (major − propio) erró 40 pts desde las 13:00. Sin serie de perfil γ de gexbot: la corrida no tuvo Claude in Chrome. Muestra chica.
+
+## 2026-12-21
+- 12–13 h: imán / major + propio (error 0.9 pts; centro γ vol 8.9) · 13–14 h: imán (6.4; centro γ vol 12.8) · 14–14:30: imán (4.7; centro γ vol 5.5) · 14:30–15: imán (3.2; centro γ vol 3.7).
+- Acumulado 12–15 h (30 días): centro γ vol 18.3, precio del momento 18.6, strike más cercano 19.2; imán 44.9; PIN del tablero 34.0. Día de rango (47 pts, cierre 7,349.1, major + 7,340 fijo todo el día): el imán ganó las 4 franjas, pero el acumulado lo sigue dejando mal. Sin serie de perfil γ de gexbot: la corrida no tuvo Claude in Chrome. Muestra chica.
