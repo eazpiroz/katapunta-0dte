@@ -216,6 +216,14 @@
       "put_wall": 7300,
       "net_gex_mmm": null,
       "url": "https://squawkflow.com/session/2026-12-24"
+    },
+    "2026-12-28": {
+      "regimen": "positiva",
+      "flip": 7359.69,
+      "call_wall": 7500,
+      "put_wall": 7300,
+      "net_gex_mmm": null,
+      "url": "https://squawkflow.com/session/2026-12-28"
     }
   }
 }
