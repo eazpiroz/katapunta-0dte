@@ -2508,6 +2508,86 @@ class Component extends DCLogic {
     // 02/01 publiquen un equivalente real con su propio timestamp, esta condición pasa a
     // comprobar su frescura real en vez de ocultar siempre.
     const datosHoyOK = false; // sin fuente real conectada a tech/log/confluence — ver nota arriba
+    // P0 (31-dic, candidato AISLADO pedido por 07/socio -- "regimen gamma SOLO Classic,
+    // nunca abrir LIVE.on global ni alimentar otros paneles, sin ejemplo si Classic
+    // tampoco esta vigente"): `SIMPLE.SPX` (arriba, linea ~1665) es el literal ESTATICO
+    // congelado -- si `lr` es null (AUTO ausente/viejo), el bloque `if (lr) {...}` nunca
+    // se ejecuto y `SIMPLE.SPX` sigue siendo el ejemplo tal cual. Aqui se sobreescribe
+    // UNICAMENTE `lect[0]` (la tarjeta REGIMEN GAMMA) -- nunca `lect[1..3]` ni `.est` ni
+    // ningun otro panel. Reutiliza SOLO `window.CLASSIC_LIVE` (ya validado en
+    // gcCargar/gcProcesarRespuesta del PRIMER <script>: contrato + integridad + frescura
+    // + TTL360, sin tocar esa validacion) y la MISMA tolerancia de regimen ya usada para
+    // SPX en el camino real (`tol.SPX = 3`, linea ~1784). NUNCA toca NetGEX (`nv`). Si
+    // `lr` SI existe (AUTO fresco), este bloque no corre -- sin cambio de comportamiento
+    // alli (regresion 0).
+    //
+    // v2 (31-dic, hallazgo07 #1): `gc.estado==='LIVE'` es un valor CACHEADO que solo se
+    // corrige en el barrido periodico de 20s del primer script (lineas ~917-918, sin
+    // tocar) -- entre el vencimiento real del snapshot y ese barrido puede haber hasta
+    // 20s con `estado` todavia LIVE pero ya vencido. Aqui se revalida, AL RENDER, el
+    // vencimiento efectivo real: minimo de `payload.expires_at` (re-parseado) y
+    // `gc.caducidadEfectiva` (el que gcValidarFrescura, del primer script, ya calculo al
+    // llegar la respuesta) -- AMBOS deben ser numeros finitos. Tambien se exige que el
+    // snapshot sea de HOY en dia civil CDMX con el reloj real (nunca depende de
+    // DATA/AUTO, que pueden seguir atrasados). La nota muestra hora de origen Y de
+    // vencimiento reales del snapshot, ademas del ID.
+    //
+    // v2 (31-dic, hallazgo07 #2 -- CRITICO, probado por 07 ejecutando Component/renderVals
+    // COMPLETO, no una copia del bloque): `gcParseInstant` y `todayMX` son locales al IIFE
+    // del PRIMER <script> (linea 664-1188, `(function(){...})();`) -- NO son globales ni
+    // `window.X`, invisibles desde este SEGUNDO <script> donde vive `renderVals()`. v1
+    // los llamaba como identificadores libres y habria lanzado ReferenceError en
+    // produccion. Se corrige con equivalentes LOCALES minimos (Date.parse + finito /
+    // Intl.DateTimeFormat con el reloj real), definidos aqui mismo, sin exportar nada
+    // nuevo desde el primer script y sin tocar su decoder/parser -- mismo patron que el
+    // resto de este segundo script ya usa para cruzar scripts (siempre via `window.X`
+    // explicito: `window.scValido`, `window.CLASSIC_LIVE`, nunca un nombre libre).
+    if (tk === 'SPX' && !lr) {
+      const gcParseInstantLocal = (iso) => { if (typeof iso !== 'string') return null; const t = Date.parse(iso); return Number.isNaN(t) ? null : t; };
+      const todayMXLocal = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
+      const gc = window.CLASSIC_LIVE;
+      const m = gc && gc.payload && gc.payload.metrics;
+      let vencimientoEfectivoReal = null, snapshotEsDeHoy = false, originMs = null;
+      if (gc && gc.payload) {
+        const expiresPayloadMs = gcParseInstantLocal(gc.payload.expires_at);
+        const ambosFinitos = Number.isFinite(expiresPayloadMs) && Number.isFinite(gc.caducidadEfectiva);
+        vencimientoEfectivoReal = ambosFinitos ? Math.min(expiresPayloadMs, gc.caducidadEfectiva) : null;
+        originMs = gcParseInstantLocal(gc.payload.origin_at);
+        if (originMs !== null) {
+          const origenDiaMX = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date(originMs));
+          snapshotEsDeHoy = origenDiaMX === todayMXLocal();
+        }
+      }
+      const vigenteAhora = Number.isFinite(vencimientoEfectivoReal) && Date.now() < vencimientoEfectivoReal && snapshotEsDeHoy;
+      if (gc && gc.estado === 'LIVE' && vigenteAhora && m
+        && typeof m.zero_gamma === 'number' && Number.isFinite(m.zero_gamma)
+        && typeof m.spot === 'number' && Number.isFinite(m.spot)) {
+        const dzC = m.spot - m.zero_gamma;
+        const tolSPX = 3; // mismo valor que `tol.SPX` en el camino real (linea ~1784), ningun criterio nuevo
+        const gposC = dzC > tolSPX, gnegC = dzC < -tolSPX;
+        const edadMin = originMs != null ? Math.round((Date.now() - originMs) / 60000) : null;
+        const fv2c = x => x.toLocaleString('en-US', { maximumFractionDigits: Math.abs(x) > 1000 ? 0 : 2 });
+        const hhmmCDMX = ms => new Date(ms).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' });
+        const snap = typeof gc.payload.snapshot_id === 'string' ? gc.payload.snapshot_id.slice(0, 12) + '…' : String(gc.payload.snapshot_id);
+        SIMPLE.SPX.lect[0] = {
+          label: 'RÉGIMEN GAMMA', ic: '◐', pill: 'CLASSIC EN VIVO · SOLO ESTE DATO',
+          pillCol: gposC ? '#5FD4A0' : gnegC ? '#F07F74' : '#93A9A9',
+          value: gposC ? 'Gamma +' : gnegC ? 'Gamma −' : 'En el límite',
+          color: gposC ? '#5FD4A0' : gnegC ? '#F07F74' : '#D3DCDA',
+          note: '• Zero Gamma ' + fv2c(m.zero_gamma) + ' · Spot Classic ' + fv2c(m.spot) + ' · Distancia ' + (dzC >= 0 ? '+' : '−') + (Math.round(Math.abs(dzC) * 10) / 10).toFixed(1)
+            + '\n• Fuente: GEXBOT Classic en vivo (corte ' + snap + ', independiente del recolector) · origen ' + hhmmCDMX(originMs) + ' CDMX · vence ' + hhmmCDMX(vencimientoEfectivoReal) + ' CDMX' + (edadMin != null ? ' · hace ' + edadMin + ' min' : '')
+            + '\n⚠ SOLO este dato es de hoy: precio, Tendencia, Volatilidad, Rango, Estructuras y PIN siguen sin datos de hoy (recolector/AUTO no ha publicado).',
+          hasDetail: false
+        };
+      } else {
+        SIMPLE.SPX.lect[0] = {
+          label: 'RÉGIMEN GAMMA', ic: '◐', pill: 'SIN LECTURA', pillCol: '#E6B655',
+          value: 'Sin lectura', color: '#93A9A9',
+          note: '⚠ Ni el recolector (AUTO) ni GEXBOT Classic tienen un corte vigente hoy. Sin régimen acreditado — no es un ejemplo.',
+          hasDetail: false
+        };
+      }
+    }
     const dSafe = datosHoyOK ? d : Object.assign({}, d, { tech: [], log: [], confluence: [] });
     const sinDatosHoy = !datosHoyOK; // el motor de templates no soporta `!` dentro de {{...}}: se expone ya negado
     return {
