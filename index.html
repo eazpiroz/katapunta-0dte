@@ -1162,6 +1162,34 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
     const h = window.SESSION_HIST && window.SESSION_HIST[tk] && window.SESSION_HIST[tk].top10;
     return sessionSparkFrom(h, p => p.w, v => (v >= 0 ? '+' : '') + v.toFixed(2) + '%');
   }
+  // P0 (2-ene-2027, backlog "evolucionar Top10 a Leadership"): lectura de momentum de la
+  // contribución ponderada sobre ventanas de 5 y 15 min, con el mismo historial de sesión
+  // (SESSION_HIST, acumulado en este navegador) que ya alimenta sessionTop10Txt/Spark. No es
+  // un campo acreditado del recolector -- mismo aviso que el resto de "sesión". Objetivo:
+  // distinguir si el Top10 viene ACELERANDO o FRENANDO en los últimos 5/15 min, no solo su
+  // nivel actual (eso ya lo cubre el semáforo VERDE/ROJO/ÁMBAR existente).
+  window.sessionTop10Leadership = function sessionTop10Leadership(tk) {
+    try {
+      const h = window.SESSION_HIST && window.SESSION_HIST[tk] && window.SESSION_HIST[tk].top10;
+      if (!h || h.length < 2) return '';
+      const m = s => { const p = String(s).split(':'); return +p[0] * 60 + +p[1]; };
+      const last = h[h.length - 1], tNow = m(last.t);
+      const ventana = min => {
+        // el punto más antiguo que ya esté DENTRO de la ventana (>= min minutos atrás), no el
+        // más cercano a esa edad exacta -- con polling de ~45s rara vez cae justo en el minuto.
+        let ref = null;
+        for (let i = h.length - 1; i >= 0; i--) { if (tNow - m(h[i].t) >= min) { ref = h[i]; break; } }
+        return ref ? { delta: last.w - ref.w } : null;
+      };
+      const v5 = ventana(5), v15 = ventana(15);
+      if (!v5 && !v15) return '';
+      const f = d => (d >= 0 ? '+' : '') + d.toFixed(2) + 'pp';
+      const partes = [];
+      if (v5) partes.push('5 min ' + f(v5.delta));
+      if (v15) partes.push('15 min ' + f(v15.delta));
+      return 'Momentum (acumulado en este navegador, no histórico acreditado): ' + partes.join(' · ');
+    } catch (e) { return ''; }
+  }
   async function load() {
     try {
       const r = await fetch('data.json?t=' + Date.now(), { cache: 'no-store' });
@@ -2141,11 +2169,16 @@ class Component extends DCLogic {
           // cambios, cobertura). Se separa en `note` (lo esencial de un vistazo: conteo, brecha,
           // cambios) y `detail` desplegable (desglose por acción y metodología/cobertura) --
           // mismo contenido, sin recortar ninguna cifra del hallazgo #4/#5.
-          lr.t10 ? { label: 'TOP 10 DEL S&P', ic: '◉', pill: gneg ? 'NO CONFIABLE' : lr.t10.sem > 0 ? 'VERDE' : lr.t10.sem < 0 ? 'ROJO' : 'ÁMBAR', pillCol: gneg ? '#93A9A9' : lr.t10.sem > 0 ? G : lr.t10.sem < 0 ? R : '#E6B655', value: (lr.t10.sem > 0 ? '● ' : lr.t10.sem < 0 ? '● ' : '● ') + (lr.t10.w >= 0 ? '+' : '−') + Math.abs(lr.t10.w).toFixed(2) + '%', color: gneg ? '#93A9A9' : lr.t10.sem > 0 ? G : lr.t10.sem < 0 ? R : '#E6B655', spark: t10Spark || sessionTop10Spark(tk), dots: lr.t10.s.map(x => ({ tf: x[0], col: x[1] > 0 ? G : x[1] < 0 ? R : N })),
+          lr.t10 ? { label: 'LEADERSHIP · TOP 10', ic: '◉', pill: gneg ? 'NO CONFIABLE' : lr.t10.sem > 0 ? 'VERDE' : lr.t10.sem < 0 ? 'ROJO' : 'ÁMBAR', pillCol: gneg ? '#93A9A9' : lr.t10.sem > 0 ? G : lr.t10.sem < 0 ? R : '#E6B655', value: (lr.t10.sem > 0 ? '● ' : lr.t10.sem < 0 ? '● ' : '● ') + (lr.t10.w >= 0 ? '+' : '−') + Math.abs(lr.t10.w).toFixed(2) + '%', color: gneg ? '#93A9A9' : lr.t10.sem > 0 ? G : lr.t10.sem < 0 ? R : '#E6B655', spark: t10Spark || sessionTop10Spark(tk), dots: lr.t10.s.map(x => ({ tf: x[0], col: x[1] > 0 ? G : x[1] < 0 ? R : N })),
             note: lr.t10.up + ' de ' + lr.t10.n + ' suben desde la apertura' + (gneg ? ' · NO CONFIABLE en γ−' : '')
               + (() => { const spxChg = parseFloat(String(lr.chg).replace('−', '-').replace('%', '')); if (!isFinite(spxChg)) return ''; const gap = lr.t10.w - spxChg; return '\n• Brecha ponderada vs SPX: ' + (gap >= 0 ? '+' : '') + gap.toFixed(2) + ' pts %'; })()
               + '\n• Cambios: ' + (t10DeltaTxt || 's/d')
-              + (!t10DeltaTxt ? (() => { const s = sessionTop10Txt(tk); return s ? '\n• ' + s : ''; })() : ''),
+              + (!t10DeltaTxt ? (() => { const s = sessionTop10Txt(tk); return s ? '\n• ' + s : ''; })() : '')
+              // P0 (2-ene-2027, backlog "evolucionar Top10 a Leadership"): momentum de la
+              // contribución ponderada en 5/15 min, visible de un vistazo (no escondido en
+              // `detail`) -- es justo lo que distingue un nivel estático (Top10) de un dato de
+              // liderazgo/rotación (Leadership).
+              + (() => { const lTxt = sessionTop10Leadership(tk); return lTxt ? '\n• ' + lTxt : ''; })(),
             hasDetail: true,
             detail: 'Promedio ponderado por peso en el índice (pesos ~oct-2026 · ver método de refresco trimestral abajo).' + (gneg ? '\n• Semáforo apagado en γ− · no confiable como entrada' : '')
               // 24-nov (#11, aprobada 20-nov): % por acción y brecha Top 10 vs SPX
