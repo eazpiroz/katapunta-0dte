@@ -22,7 +22,18 @@ iniciar_katapunta.bat para no abrir un recolector duplicado; aquí se reusa en v
 inventar un detector nuevo. Cada relanzo usa el comando propio del proceso
 (`python flightdeck_recolector.py` / `python tape_schwab.py`), nunca el .bat
 compuesto -- relanzar vía iniciar_recolector.bat duplicaría Tape si solo el
-recolector murió (ese .bat abre los dos juntos).
+recolector murió (ese .bat abre los dos juntos). 2-ene: el nuevo iniciar_recolector.py
+(lanzador único del Scheduler) tiene el mismo problema -- sigue lanzando recolector y
+Tape juntos como "dos hijos" de una sola corrida por sesión -- y además exige correr
+directamente bajo el Task Scheduler (valida la cadena de procesos padre y rechaza
+cualquier ancestro python/powershell/cmd de por medio); salud.py, al ser él mismo un
+proceso python relanzado por su propia tarea, nunca pasaría esa validación. Por eso
+el relanzamiento individual directo (este archivo) sigue siendo el mecanismo correcto
+para recolector/Tape -- no se cambia a invocar iniciar_recolector.py. Lo que sí se
+corrigió el 2-ene: el detector de "¿sigue vivo?" se encontraba siempre a sí mismo
+(ver _proceso_vivo), y no se consultaba el STOP compartido antes de relanzar (ver
+_stop_compartido_activo) -- ambos hallazgos de la transferencia técnica de 07,
+validados aquí contra el código real antes de aplicarlos.
 
 Cada problema avisa como máximo una vez por hora. No lee ni manda órdenes; no imprime llaves.
 
@@ -82,18 +93,43 @@ def _proceso_vivo(patron):
     contiene `patron`; None si no se pudo determinar (nunca se actúa sobre None --
     ante la duda, no se relanza nada). Mismo mecanismo que ya usa, en producción,
     iniciar_katapunta.bat (Get-CimInstance Win32_Process) para no abrir un recolector
-    duplicado -- se reusa aquí, no se inventa un detector nuevo."""
+    duplicado -- se reusa aquí, no se inventa un detector nuevo.
+
+    2-ene (hallazgo de 07, validado por Claude contra el código real): el patrón de
+    búsqueda (p.ej. "flightdeck_recolector.py") viaja como texto dentro del propio
+    argumento -Command de ESTE powershell.exe, así que su CommandLine también hace
+    match -- el proceso se encontraba siempre "vivo" a sí mismo. Con recolector/Tape
+    realmente caídos, esto hacía que nunca se relanzaran (se reportaba "colgado, no
+    caído" con el único proceso vivo siendo la propia consulta). Se excluye $PID
+    (la sesión de PowerShell que corre esta misma consulta) del filtro."""
     import subprocess
     try:
         r = subprocess.run(
             ["powershell", "-NoProfile", "-Command",
-             "if (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*%s*' }) "
+             "if (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*%s*' -and $_.ProcessId -ne $PID }) "
              "{ exit 1 } else { exit 0 }" % patron],
             timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         return r.returncode == 1
     except Exception:
         return None
+
+
+def _stop_compartido_activo():
+    """True si hay un STOP-*.json de primer nivel en la raíz compartida de incidente
+    (la misma que usa iniciar_recolector.py); True también si la raíz no existe o no
+    se puede leer (fail-closed: ante la duda, no se relanza nada). 2-ene: salud.py
+    nunca consultaba este STOP antes de relanzar recolector/Tape -- podía relanzar
+    encima de una parada compartida vigente. Solo lectura, nunca se crea ni se borra
+    ningún STOP desde aquí."""
+    try:
+        raiz = Path(os.environ["LOCALAPPDATA"]) / "Katapunta-Incident" / "stabilization-P0-20261231"
+        if raiz.is_symlink() or not raiz.is_dir():
+            return True
+        with os.scandir(raiz) as entradas:
+            return any(e.name.startswith("STOP-") and e.name.endswith(".json") for e in entradas)
+    except Exception:
+        return True
 
 
 def _intentar_relanzar(est, clave, hoy, comando, cwd=HERE, tope=3):
@@ -147,6 +183,9 @@ def revisar(est, simular=False):
             elif vivo is None:
                 problemas.append(("recolector", f"El recolector no ha escrito datos en {viejo_txt} "
                                   "y no pude confirmar si el proceso sigue vivo. Revísalo a mano."))
+            elif _stop_compartido_activo():
+                problemas.append(("recolector", f"El recolector no ha escrito datos en {viejo_txt} "
+                                  "y hay un STOP compartido vigente -- no se relanza. Revísalo a mano."))
             else:
                 ok, intento, agotado = _intentar_relanzar(est, "recolector", hoy,
                     [sys.executable, "flightdeck_recolector.py"])
@@ -173,6 +212,9 @@ def revisar(est, simular=False):
             elif vivo_t is None:
                 problemas.append(("tape", f"El Tape no ha actualizado spot_stream.json en {viejo_t_txt} "
                                   "y no pude confirmar si el proceso sigue vivo. Revísalo a mano."))
+            elif _stop_compartido_activo():
+                problemas.append(("tape", f"El Tape no ha actualizado spot_stream.json en {viejo_t_txt} "
+                                  "y hay un STOP compartido vigente -- no se relanza. Revísalo a mano."))
             else:
                 ok, intento, agotado = _intentar_relanzar(est, "tape", hoy,
                     [sys.executable, "tape_schwab.py"])
