@@ -481,6 +481,12 @@ a{color:#5CC1BF}a:hover{color:#8ADBD7}
 </template>
 
 </template>
+<template data-k="if" value="{{tpStale.show}}" hint-placeholder-val="{{false}}">
+<section aria-label="Tape de opciones — sin datos recientes" style="background: #112123; border: 1px solid #1E3739; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 6px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em">Tape +100 · SPX 0DTE</h2>
+<div style="font-size: 12px; color: #E6B655">{{tpStale.msg}}. Reintentando automáticamente.</div>
+</section>
+</template>
 <template data-k="if" value="{{tp.on}}" hint-placeholder-val="{{false}}">
 <section aria-label="Tape de opciones" style="background: #112123; border: 1px solid #1E3739; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
 <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap">
@@ -2094,7 +2100,12 @@ class Component extends DCLogic {
             // abrir el detalle, era idéntico en ambos modos. Se agrega un marcador visible,
             // igual de inmediato que el ya existente ' · HISTÓRICO', para que la etiqueta misma
             // (no solo el texto largo) distinga el origen de un vistazo.
-            : { label: (pinOn ? 'PIN DE CIERRE' : 'PIN · IMÁN') + (pinEstado === 'historico' ? ' · HISTÓRICO' : '') + (noG ? ' · POR OI' : ''), ic: '◎', pill: noG ? 'POR OI · ' + PN.cert : 'CERTEZA ' + PN.cert, pillCol: noG ? '#93A9A9' : certCol, value: PN.pinRange ? (fv2(PN.pinRange[0]) + ' – ' + fv2(PN.pinRange[1])) : fv2(PN.prim), sub: (PN.pinRange ? 'VIX > 30: se muestra como rango ±' + Math.round((PN.pinRange[1] - PN.pinRange[0]) / 2) : PN.alt ? 'alterno ' + fv2(PN.alt) : ''), color: '#E6B655', spark: sessionPinSpark(tk),
+            // P0 (2-ene-2027, decisión del socio 1-ene: "corregir etiqueta del PIN para que
+            // quede claro que no es determinista"): el label por sí solo ("PIN DE CIERRE")
+            // leía como una afirmación de hecho. Se agrega "(estimado)" al label mismo -- no
+            // solo a la nota desplegable -- para que la no-determinismo sea visible sin abrir
+            // el detalle, en cualquier modo (γ, OI, histórico).
+            : { label: (pinOn ? 'PIN DE CIERRE (estimado)' : 'PIN · IMÁN (estimado)') + (pinEstado === 'historico' ? ' · HISTÓRICO' : '') + (noG ? ' · POR OI' : ''), ic: '◎', pill: noG ? 'POR OI · ' + PN.cert : 'CERTEZA ' + PN.cert, pillCol: noG ? '#93A9A9' : certCol, value: PN.pinRange ? (fv2(PN.pinRange[0]) + ' – ' + fv2(PN.pinRange[1])) : fv2(PN.prim), sub: (PN.pinRange ? 'VIX > 30: se muestra como rango ±' + Math.round((PN.pinRange[1] - PN.pinRange[0]) / 2) : PN.alt ? 'alterno ' + fv2(PN.alt) : ''), color: '#E6B655', spark: sessionPinSpark(tk),
             note: ((PN.gR || PN.gP) && PN.cp ? '• Canal por volumen ' + fv2(Math.round(PN.cn)) + ' – ' + fv2(Math.round(PN.cp)) : '• Zona ' + fv2(Math.round(PN.z0)) + ' – ' + fv2(Math.round(PN.z1)) + (lr.iman ? ' · imán ' + fv2(lr.iman) : '') + ' · max pain ' + fv2(PN.mpV))
               + '\n• Ancla ' + fv2(PN.anc[0]) + ' (mayor OI, ' + fv2(PN.anc[1] + PN.anc[2]) + ') · error vs. precio en vivo ' + fv2(PN.errLive) + ' pts' + (vixN > 30 ? ' · VIX > 30: certeza BAJA' : '')
               + (lr.pinmov ? '\n⚠ ' + lr.pinmov : '')
@@ -2499,6 +2510,17 @@ class Component extends DCLogic {
         return (L.x ? (L.x >= 1.5 ? 'spread muy abierto · ' : L.x >= 1.2 ? 'spread abriéndose · ' : 'normal · ') : 'base a las 9:00 ET · ') + 'calls ' + d('C') + ' · puts ' + d('P'); })(),
       apert: (TPj.apertura || []).slice(0, 3).map(a => a.k + a.t + ' ' + (a.x ? a.x + '×' : 'nuevo')).join(' · ') || '—'
     } : { on: false };
+    // P0 (2-ene-2027, fix estructural pedido por el socio -- reporte_tape_congelado_24-dic):
+    // antes, cuando tp.on era false (dato viejo o ausente), la sección del Tape entera
+    // desaparecía del DOM sin aviso -- el síntoma era invisible salvo que alguien notara que
+    // el bloque ya no estaba. Ahora, si alguna vez hubo un tape.json para hoy (TPj existe y
+    // es de SPX), se muestra un aviso explícito con la última hora ET conocida en vez de ocultar
+    // el panel. Si nunca ha habido tape.json en absoluto, no hay nada que avisar (primer
+    // arranque del día, antes de la primera publicación).
+    const tpStale = (TPj && tk === 'SPX' && !(tpAge < 1800)) ? {
+      show: true,
+      msg: 'Tape sin datos recientes — última lectura ' + (TPj.ts ? new Intl.DateTimeFormat('es-MX', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(TPj.ts * 1000)) + ' ET' : 'desconocida')
+    } : { show: false, msg: '' };
     // P0 (3-dic, candidato): d.tech/d.log/d.confluence nunca se reasignan con datos reales (D[tk]
     // es el objeto de ejemplo estático, congelado 2-nov) y hoy solo quedan ocultos porque LIVE.on
     // fuerza la vista Simple (showToggle: !LIVE.on). Si el recolector cayera un día completo
@@ -2591,7 +2613,7 @@ class Component extends DCLogic {
     const dSafe = datosHoyOK ? d : Object.assign({}, d, { tech: [], log: [], confluence: [] });
     const sinDatosHoy = !datosHoyOK; // el motor de templates no soporta `!` dentro de {{...}}: se expone ya negado
     return {
-      d: dSafe, rows, tabs, tp, datosHoyOK, sinDatosHoy,
+      d: dSafe, rows, tabs, tp, tpStale, datosHoyOK, sinDatosHoy,
       // P0 (3-dic, candidato canónico): `d.footer` es el objeto estático congelado (2-nov) y
       // SIEMPRE se mostraba tal cual, incluso en vivo (confirmado: `const d = D[tk]` nunca se
       // sobreescribe) — por eso el pie de página decía "Fuentes: TradingView (tiempo real)..."
